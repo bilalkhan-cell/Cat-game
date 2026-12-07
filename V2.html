@@ -1,0 +1,2435 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>PAW LIFE — Open World Cat Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            user-select: none;
+            -webkit-user-select: none;
+            box-sizing: border-box;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0f172a;
+            font-family: 'Inter', sans-serif;
+        }
+        h1, h2, h3, .font-display {
+            font-family: 'Fredoka', sans-serif;
+        }
+        #game-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            display: block;
+        }
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.78);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        .action-btn {
+            transition: all 0.15s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .action-btn:hover {
+            transform: translateY(-2px);
+            background: rgba(245, 158, 11, 0.9);
+            color: #0f172a;
+        }
+        .action-btn:active, .action-btn.active-state {
+            transform: scale(0.95);
+            background: #f59e0b;
+            color: #0f172a;
+            box-shadow: 0 0 12px rgba(245, 158, 11, 0.6);
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.4);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(245, 158, 11, 0.6);
+            border-radius: 3px;
+        }
+        @keyframes pulse-ring {
+            0% { transform: scale(0.9); opacity: 0.9; }
+            100% { transform: scale(1.35); opacity: 0; }
+        }
+        .pulse-badge::after {
+            content: '';
+            position: absolute;
+            inset: -4px;
+            border-radius: 9999px;
+            border: 2px solid #f59e0b;
+            animation: pulse-ring 1.5s infinite;
+        }
+    </style>
+</head>
+<body class="text-slate-100">
+
+    <!-- 3D WebGL Canvas -->
+    <canvas id="game-canvas"></canvas>
+
+    <!-- First-Person Cat Ears Vignette Overlay -->
+    <div id="fpv-overlay" class="hidden pointer-events-none fixed inset-0 z-10 overflow-hidden">
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="w-full h-full opacity-55">
+            <polygon points="5,0 18,22 30,0" fill="#1e293b"/>
+            <polygon points="8,0 18,17 27,0" fill="#fda4af"/>
+            <polygon points="70,0 82,22 95,0" fill="#1e293b"/>
+            <polygon points="73,0 82,17 92,0" fill="#fda4af"/>
+            <!-- Whiskers left & right -->
+            <line x1="0" y1="75" x2="18" y2="78" stroke="rgba(255,255,255,0.4)" stroke-width="0.4"/>
+            <line x1="0" y1="82" x2="20" y2="82" stroke="rgba(255,255,255,0.4)" stroke-width="0.4"/>
+            <line x1="100" y1="75" x2="82" y2="78" stroke="rgba(255,255,255,0.4)" stroke-width="0.4"/>
+            <line x1="100" y1="82" x2="80" y2="82" stroke="rgba(255,255,255,0.4)" stroke-width="0.4"/>
+        </svg>
+    </div>
+
+    <!-- Top Center Context Prompt & Toast Feed -->
+    <div class="fixed top-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 pointer-events-none w-11/12 max-w-md">
+        <!-- Time, Weather & Location Bar -->
+        <div class="glass-panel px-4 py-1.5 rounded-full flex items-center gap-3 text-xs sm:text-sm shadow-lg pointer-events-auto">
+            <span id="clock-display" class="font-display font-semibold text-amber-400">08:00 AM</span>
+            <span class="text-slate-500">|</span>
+            <span id="zone-display" class="font-medium text-emerald-300">Living Room</span>
+            <span class="text-slate-500">|</span>
+            <button id="weather-cycle-btn" class="hover:text-amber-300 transition flex items-center gap-1 font-medium" title="Click to change weather">
+                <span id="weather-icon">☀️</span>
+                <span id="weather-label">Sunny</span>
+            </button>
+            <span class="text-slate-500">|</span>
+            <button id="time-skip-btn" class="text-xs bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 px-2 py-0.5 rounded-full border border-amber-400/30 transition" title="Fast-forward to 3:00 AM or Daytime">
+                ⏩ 3AM
+            </button>
+        </div>
+
+        <!-- Dynamic Context Prompt -->
+        <div id="context-prompt" class="hidden glass-panel px-4 py-1.5 rounded-full border border-amber-400/60 text-amber-200 text-xs sm:text-sm font-medium shadow-md animate-bounce">
+            Press [E] to Knock Object
+        </div>
+
+        <!-- Notification Feed -->
+        <div id="toast-container" class="flex flex-col items-center gap-1.5 w-full"></div>
+    </div>
+
+    <!-- Top Left: Cat Profile & Survival Needs HUD -->
+    <div class="fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[240px] sm:max-w-[270px] w-full pointer-events-auto">
+        <div class="glass-panel rounded-2xl p-3 shadow-xl">
+            <div class="flex items-center justify-between mb-2">
+                <div class="flex items-center gap-2">
+                    <div id="cat-avatar-badge" class="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-400/50 flex items-center justify-center text-xl shadow-inner">
+                        🐱
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <span id="hud-cat-name" class="font-display font-bold text-sm sm:text-base text-white">Milo</span>
+                            <span id="hud-stage-badge" class="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-500/30 text-amber-300 font-semibold">Adult</span>
+                        </div>
+                        <div class="text-[11px] text-slate-300 flex items-center gap-2">
+                            <span>Hunt XP: <strong id="hud-xp" class="text-amber-400">0</strong></span>
+                            <span>•</span>
+                            <span>Kittens: <strong id="hud-kittens" class="text-pink-400">0</strong></span>
+                        </div>
+                    </div>
+                </div>
+                <button id="toggle-needs-collapse" class="text-slate-400 hover:text-white text-xs px-1.5 py-1 rounded bg-slate-800/60" title="Collapse/Expand Stats">
+                    ▼
+                </button>
+            </div>
+
+            <!-- Carrying / State Indicator -->
+            <div id="carrying-badge" class="hidden mb-2 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs flex items-center justify-between">
+                <span>Mouth: <strong id="carrying-item-name">Mouse</strong></span>
+                <button id="drop-item-btn" class="text-[10px] bg-emerald-500/30 hover:bg-emerald-500/50 px-1.5 py-0.5 rounded">Drop/Gift</button>
+            </div>
+
+            <!-- Survival Bars Container -->
+            <div id="needs-bars-container" class="space-y-1.5 text-[11px]">
+                <!-- Hunger -->
+                <div>
+                    <div class="flex justify-between text-slate-300 mb-0.5"><span>🍖 Hunger</span><span id="val-hunger">85%</span></div>
+                    <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-hunger" class="h-full bg-orange-400 transition-all duration-300" style="width:85%"></div></div>
+                </div>
+                <!-- Thirst -->
+                <div>
+                    <div class="flex justify-between text-slate-300 mb-0.5"><span>💧 Thirst</span><span id="val-thirst">85%</span></div>
+                    <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-thirst" class="h-full bg-sky-400 transition-all duration-300" style="width:85%"></div></div>
+                </div>
+                <!-- Energy -->
+                <div>
+                    <div class="flex justify-between text-slate-300 mb-0.5"><span>⚡ Energy</span><span id="val-energy">90%</span></div>
+                    <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-energy" class="h-full bg-yellow-400 transition-all duration-300" style="width:90%"></div></div>
+                </div>
+                <!-- Hygiene -->
+                <div>
+                    <div class="flex justify-between text-slate-300 mb-0.5"><span>✨ Hygiene</span><span id="val-hygiene">90%</span></div>
+                    <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-hygiene" class="h-full bg-teal-400 transition-all duration-300" style="width:90%"></div></div>
+                </div>
+                <!-- Happiness -->
+                <div>
+                    <div class="flex justify-between text-slate-300 mb-0.5"><span>💛 Happiness</span><span id="val-happiness">80%</span></div>
+                    <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-happiness" class="h-full bg-pink-400 transition-all duration-300" style="width:80%"></div></div>
+                </div>
+                <!-- Human Bond & Stray Cat Bond -->
+                <div class="pt-1 border-t border-slate-700/80 grid grid-cols-2 gap-2">
+                    <div>
+                        <div class="flex justify-between text-slate-300 mb-0.5"><span>🧑 Human</span><span id="val-human-rep">65%</span></div>
+                        <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-human-rep" class="h-full bg-indigo-400 transition-all duration-300" style="width:65%"></div></div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between text-slate-300 mb-0.5"><span>🐾 Luna</span><span id="val-cat-bond">40%</span></div>
+                        <div class="w-full h-1.5 bg-slate-700 rounded-full overflow-hidden"><div id="bar-cat-bond" class="h-full bg-rose-400 transition-all duration-300" style="width:40%"></div></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Top Right: Interactive Minimap & Utility Menu Buttons -->
+    <div class="fixed top-3 right-3 z-20 flex flex-col items-end gap-2 pointer-events-auto">
+        <div class="glass-panel p-2 rounded-2xl shadow-xl flex flex-col items-center gap-1.5">
+            <div class="relative w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden border border-slate-600/80 bg-slate-900">
+                <canvas id="minimap-canvas" width="140" height="140" class="w-full h-full block"></canvas>
+                <div class="absolute bottom-1 right-1.5 text-[9px] font-semibold text-slate-300 bg-slate-900/70 px-1 rounded">MAP</div>
+            </div>
+            <!-- Utility Buttons Row -->
+            <div class="grid grid-cols-4 gap-1 w-full">
+                <button id="btn-open-customize" class="p-1.5 rounded-lg bg-slate-800/80 hover:bg-amber-500 hover:text-slate-950 text-xs flex flex-col items-center transition" title="Customize Cat & Life Stage">
+                    <span>🎨</span>
+                    <span class="text-[9px] font-medium">Fur</span>
+                </button>
+                <button id="btn-open-quests" class="p-1.5 rounded-lg bg-slate-800/80 hover:bg-amber-500 hover:text-slate-950 text-xs flex flex-col items-center transition" title="Quests & Mischief Checklist">
+                    <span>📜</span>
+                    <span class="text-[9px] font-medium">Goals</span>
+                </button>
+                <button id="btn-save-game" class="p-1.5 rounded-lg bg-slate-800/80 hover:bg-emerald-500 hover:text-slate-950 text-xs flex flex-col items-center transition" title="Save Progress">
+                    <span>💾</span>
+                    <span class="text-[9px] font-medium">Save</span>
+                </button>
+                <button id="btn-open-help" class="p-1.5 rounded-lg bg-slate-800/80 hover:bg-amber-500 hover:text-slate-950 text-xs flex flex-col items-center transition" title="Controls & Settings">
+                    <span>⚙️</span>
+                    <span class="text-[9px] font-medium">Setup</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Human Owner Live Status Pill -->
+        <div class="glass-panel px-3 py-1.5 rounded-xl text-[11px] flex items-center gap-2 shadow">
+            <span>🧑 Owner:</span>
+            <span id="human-state-label" class="font-semibold text-amber-300">Working at Desk</span>
+        </div>
+    </div>
+
+    <!-- Mobile / Touch Virtual D-Pad (Bottom Left, visible on touch or toggleable) -->
+    <div id="touch-controls" class="fixed bottom-20 left-3 z-20 flex flex-col items-center gap-1 sm:hidden pointer-events-auto">
+        <button data-move="forward" class="touch-dir w-11 h-11 rounded-xl glass-panel active:bg-amber-500 flex items-center justify-center text-lg">▲</button>
+        <div class="flex gap-1">
+            <button data-move="left" class="touch-dir w-11 h-11 rounded-xl glass-panel active:bg-amber-500 flex items-center justify-center text-lg">◀</button>
+            <button data-move="backward" class="touch-dir w-11 h-11 rounded-xl glass-panel active:bg-amber-500 flex items-center justify-center text-lg">▼</button>
+            <button data-move="right" class="touch-dir w-11 h-11 rounded-xl glass-panel active:bg-amber-500 flex items-center justify-center text-lg">▶</button>
+        </div>
+    </div>
+
+    <!-- Bottom Center: Cat Instinct & Action Bar -->
+    <div class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[96%] max-w-3xl pointer-events-auto">
+        <div class="glass-panel p-2 rounded-2xl shadow-2xl flex items-center justify-between gap-1 overflow-x-auto">
+            <button id="act-jump" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">⏫</span>
+                <span class="font-medium text-[11px]">Jump</span>
+                <span class="text-[9px] text-slate-400">[Space]</span>
+            </button>
+            <button id="act-swipe" class="action-btn flex-1 min-w-[62px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">🐾</span>
+                <span class="font-medium text-[11px]">Swipe/Use</span>
+                <span class="text-[9px] text-slate-400">[E / Click]</span>
+            </button>
+            <button id="act-stalk" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">🐆</span>
+                <span class="font-medium text-[11px]">Stalk</span>
+                <span class="text-[9px] text-slate-400">[C]</span>
+            </button>
+            <button id="act-meow" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">🔊</span>
+                <span class="font-medium text-[11px]">Meow</span>
+                <span class="text-[9px] text-slate-400">[M]</span>
+            </button>
+            <button id="act-purr" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">💖</span>
+                <span class="font-medium text-[11px]">Purr/Rub</span>
+                <span class="text-[9px] text-slate-400">[R]</span>
+            </button>
+            <button id="act-hiss" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">💢</span>
+                <span class="font-medium text-[11px]">Hiss</span>
+                <span class="text-[9px] text-slate-400">[H]</span>
+            </button>
+            <button id="act-groom" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">👅</span>
+                <span class="font-medium text-[11px]">Groom</span>
+                <span class="text-[9px] text-slate-400">[G]</span>
+            </button>
+            <button id="act-sleep" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">💤</span>
+                <span class="font-medium text-[11px]">Nap</span>
+                <span class="text-[9px] text-slate-400">[Z]</span>
+            </button>
+            <button id="act-camera" class="action-btn flex-1 min-w-[56px] py-1.5 px-2 rounded-xl bg-slate-800/80 flex flex-col items-center gap-0.5 text-xs">
+                <span class="text-base">🎥</span>
+                <span class="font-medium text-[11px]" id="cam-mode-label">3rd POV</span>
+                <span class="text-[9px] text-slate-400">[V]</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL 1: Cat Customization & Life Stage -->
+    <div id="modal-customize" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl max-w-md w-full p-6 shadow-2xl border border-amber-400/30">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="font-display text-xl font-bold text-amber-400 flex items-center gap-2">🎨 Customize Your Cat</h2>
+                <button data-close-modal="modal-customize" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+            </div>
+            <div class="space-y-4 text-sm">
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1 font-medium">Cat Name</label>
+                    <input id="input-cat-name" type="text" value="Milo" maxlength="16" class="w-full px-3 py-2 rounded-xl bg-slate-800/90 border border-slate-600 text-white focus:outline-none focus:border-amber-400">
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1.5 font-medium">Coat Pattern & Genetics</label>
+                    <div class="grid grid-cols-3 gap-2" id="coat-options">
+                        <button data-coat="tabby" class="coat-btn py-2 px-2 rounded-xl bg-amber-500/20 border-2 border-amber-400 text-xs font-medium flex flex-col items-center gap-1">
+                            <span class="w-5 h-5 rounded-full bg-orange-500 inline-block border border-white/40"></span>
+                            Orange Tabby
+                        </button>
+                        <button data-coat="tuxedo" class="coat-btn py-2 px-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium flex flex-col items-center gap-1">
+                            <span class="w-5 h-5 rounded-full bg-slate-950 inline-block border-2 border-white"></span>
+                            Tuxedo
+                        </button>
+                        <button data-coat="calico" class="coat-btn py-2 px-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium flex flex-col items-center gap-1">
+                            <span class="w-5 h-5 rounded-full bg-gradient-to-r from-orange-400 via-white to-slate-900 inline-block"></span>
+                            Calico
+                        </button>
+                        <button data-coat="black" class="coat-btn py-2 px-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium flex flex-col items-center gap-1">
+                            <span class="w-5 h-5 rounded-full bg-neutral-900 inline-block border border-slate-500"></span>
+                            Midnight Black
+                        </button>
+                        <button data-coat="siamese" class="coat-btn py-2 px-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium flex flex-col items-center gap-1">
+                            <span class="w-5 h-5 rounded-full bg-amber-100 inline-block border-2 border-amber-900"></span>
+                            Siamese
+                        </button>
+                        <button data-coat="russian" class="coat-btn py-2 px-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium flex flex-col items-center gap-1">
+                            <span class="w-5 h-5 rounded-full bg-slate-400 inline-block border border-white/40"></span>
+                            Russian Blue
+                        </button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1.5 font-medium">Eye Color</label>
+                    <div class="grid grid-cols-4 gap-2" id="eye-options">
+                        <button data-eye="#22c55e" class="eye-btn py-1.5 rounded-lg bg-slate-800 border-2 border-emerald-400 text-xs font-medium text-emerald-400">Emerald</button>
+                        <button data-eye="#f59e0b" class="eye-btn py-1.5 rounded-lg bg-slate-800 border-2 border-transparent text-xs font-medium text-amber-400">Amber</button>
+                        <button data-eye="#38bdf8" class="eye-btn py-1.5 rounded-lg bg-slate-800 border-2 border-transparent text-xs font-medium text-sky-400">Sapphire</button>
+                        <button data-eye="#a855f7" class="eye-btn py-1.5 rounded-lg bg-slate-800 border-2 border-transparent text-xs font-medium text-purple-400">Violet</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1.5 font-medium">Life Stage (Affects Size, Speed & Reproduction)</label>
+                    <div class="grid grid-cols-3 gap-2" id="stage-options">
+                        <button data-stage="kitten" class="stage-btn py-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium">🍼 Kitten</button>
+                        <button data-stage="adolescent" class="stage-btn py-2 rounded-xl bg-slate-800 border-2 border-transparent text-xs font-medium">⚡ Adolescent</button>
+                        <button data-stage="adult" class="stage-btn py-2 rounded-xl bg-amber-500/20 border-2 border-amber-400 text-xs font-medium">👑 Adult</button>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs text-slate-300 mb-1.5 font-medium">Personality Trait</label>
+                    <select id="select-personality" class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-600 text-white text-xs">
+                        <option value="mischievous">Mischievous (+25% Knock Bonus & Zoomies)</option>
+                        <option value="hunter">Apex Hunter (+25% Stealth & Pounce Range)</option>
+                        <option value="cuddly">Affectionate Lap Cat (+25% Human & Cat Bonding)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="mt-6 flex justify-end">
+                <button data-close-modal="modal-customize" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-sm transition">
+                    Apply Changes
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Quests, Mischief & Achievements -->
+    <div id="modal-quests" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-amber-400/30 max-h-[85vh] flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+                <h2 class="font-display text-xl font-bold text-amber-400">📜 Cat Life Goals & Mischief Log</h2>
+                <button data-close-modal="modal-quests" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+            </div>
+            <p class="text-xs text-slate-300 mb-3">Experience every instinct of a domestic cat—from knocking glasses off counters to raising kittens with Luna in the garden.</p>
+            <div id="quest-list-container" class="space-y-2 overflow-y-auto pr-1 flex-1 text-xs"></div>
+            <div class="mt-4 pt-3 border-t border-slate-700 flex items-center justify-between text-xs">
+                <span class="text-slate-300">Objects Knocked Off: <strong id="stat-knocked" class="text-amber-400">0</strong></span>
+                <span class="text-slate-300">Prey Caught: <strong id="stat-hunted" class="text-emerald-400">0</strong></span>
+                <button data-close-modal="modal-quests" class="px-4 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-bold">Done</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Controls, Settings & Save/Load -->
+    <div id="modal-help" class="hidden fixed inset-0 z-30 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="glass-panel rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-amber-400/30 max-h-[85vh] overflow-y-auto">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="font-display text-xl font-bold text-amber-400">⚙️ Controls, Camera & Save Data</h2>
+                <button data-close-modal="modal-help" class="text-slate-400 hover:text-white text-xl font-bold px-2">✕</button>
+            </div>
+            <div class="space-y-4 text-xs sm:text-sm">
+                <div class="bg-slate-800/70 p-3 rounded-2xl space-y-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-slate-200 font-medium">Camera Orbit Sensitivity</span>
+                        <span id="sens-val" class="text-amber-400 font-bold">1.0x</span>
+                    </div>
+                    <input id="slider-sensitivity" type="range" min="0.3" max="2.5" step="0.1" value="1.0" class="w-full accent-amber-500">
+                    <div class="flex items-center justify-between pt-2">
+                        <span class="text-slate-200 font-medium">Sound Effects & Procedural Audio</span>
+                        <button id="btn-toggle-audio" class="px-3 py-1 rounded-lg bg-emerald-500/30 border border-emerald-400 text-emerald-200 text-xs font-semibold">🔊 Enabled</button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>W, A, S, D / Arrows</strong><br><span class="text-slate-400">Walk / Move Cat</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>Shift (Hold)</strong><br><span class="text-slate-400">Sprint / Zoomies</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>Mouse Drag</strong><br><span class="text-slate-400">Orbit 360° Camera</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>Spacebar</strong><br><span class="text-slate-400">Jump / Climb Furniture</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>E or Left Click</strong><br><span class="text-slate-400">Paw Swipe / Knock / Pounce</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>C</strong><br><span class="text-slate-400">Crouch & Stalk Prey Quietly</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>M / R / H</strong><br><span class="text-slate-400">Meow (Wake Human) / Purr / Hiss</span></div>
+                    <div class="bg-slate-800/50 p-2.5 rounded-xl"><strong>G / Z / V</strong><br><span class="text-slate-400">Groom / Nap / 1st-3rd POV</span></div>
+                </div>
+
+                <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-700">
+                    <button id="btn-load-save" class="flex-1 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/40 border border-sky-400/50 text-sky-200 font-semibold text-xs">📂 Load Saved Cat</button>
+                    <button id="btn-reset-world" class="flex-1 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/40 border border-rose-400/50 text-rose-200 font-semibold text-xs">🔄 Respawn Knockables</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+    /********************************************************************
+     * PAW LIFE — Open World 3D Cat Simulator
+     * Complete Procedural 3D World, Cat Physics, AI & Web Audio Engine
+     ********************************************************************/
+
+    // ==========================================
+    // 1. PROCEDURAL WEB AUDIO SYNTHESIZER
+    // ==========================================
+    class CatSoundEngine {
+        constructor() {
+            this.ctx = null;
+            this.enabled = true;
+            this.purrOsc = null;
+        }
+
+        init() {
+            if (!this.ctx) {
+                const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                if (AudioCtx) this.ctx = new AudioCtx();
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume();
+            }
+        }
+
+        playMeow(pitchOffset = 1.0) {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const gain = this.ctx.createGain();
+
+            osc.type = 'triangle';
+            const base = 520 * pitchOffset;
+            osc.frequency.setValueAtTime(base * 0.85, now);
+            osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.14);
+            osc.frequency.exponentialRampToValueAtTime(base * 0.72, now + 0.45);
+
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(0.22, now + 0.06);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+
+            osc.connect(gain);
+            gain.connect(this.ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.5);
+        }
+
+        playPurr() {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const osc = this.ctx.createOscillator();
+            const lfo = this.ctx.createOscillator();
+            const lfoGain = this.ctx.createGain();
+            const mainGain = this.ctx.createGain();
+
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(28, now);
+
+            lfo.type = 'sine';
+            lfo.frequency.setValueAtTime(24, now);
+            lfoGain.gain.setValueAtTime(10, now);
+
+            lfo.connect(lfoGain);
+            lfoGain.connect(osc.frequency);
+
+            mainGain.gain.setValueAtTime(0.001, now);
+            mainGain.gain.linearRampToValueAtTime(0.15, now + 0.15);
+            mainGain.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+
+            osc.connect(mainGain);
+            mainGain.connect(this.ctx.destination);
+
+            osc.start(now);
+            lfo.start(now);
+            osc.stop(now + 0.92);
+            lfo.stop(now + 0.92);
+        }
+
+        playHiss() {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const bufferSize = this.ctx.sampleRate * 0.45;
+            const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) {
+                data[i] = Math.random() * 2 - 1;
+            }
+
+            const noise = this.ctx.createBufferSource();
+            noise.buffer = buffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(3200, now);
+            filter.Q.setValueAtTime(1.5, now);
+
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.01, now);
+            gain.gain.linearRampToValueAtTime(0.28, now + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.44);
+
+            noise.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+
+            noise.start(now);
+            noise.stop(now + 0.45);
+        }
+
+        playGlassClatter(isBreakable = true) {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+
+            const now = this.ctx.currentTime;
+            const freqs = isBreakable ? [1420, 2150, 2890, 3410] : [320, 480];
+            freqs.forEach((f, idx) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = isBreakable ? 'sine' : 'triangle';
+                osc.frequency.setValueAtTime(f + Math.random() * 180, now + idx * 0.025);
+                gain.gain.setValueAtTime(0.12, now + idx * 0.025);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.025 + 0.22);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now + idx * 0.025);
+                osc.stop(now + idx * 0.025 + 0.24);
+            });
+        }
+
+        playChime() {
+            if (!this.enabled) return;
+            this.init();
+            if (!this.ctx) return;
+            const now = this.ctx.currentTime;
+            [523.25, 659.25, 783.99].forEach((f, i) => {
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(f, now + i * 0.07);
+                gain.gain.setValueAtTime(0.12, now + i * 0.07);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.07 + 0.3);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now + i * 0.07);
+                osc.stop(now + i * 0.07 + 0.32);
+            });
+        }
+    }
+
+    const sound = new CatSoundEngine();
+
+    // ==========================================
+    // 2. GAME STATE & QUEST DEFINITIONS
+    // ==========================================
+    const COAT_PRESETS = {
+        tabby:   { primary: 0xea580c, secondary: 0x9a3412, belly: 0xffedd5, paws: 0xfed7aa },
+        tuxedo:  { primary: 0x171717, secondary: 0x0a0a0a, belly: 0xf8fafc, paws: 0xf8fafc },
+        calico:  { primary: 0xf8fafc, secondary: 0xea580c, belly: 0x1e293b, paws: 0xf8fafc },
+        black:   { primary: 0x111827, secondary: 0x030712, belly: 0x1f2937, paws: 0x111827 },
+        siamese: { primary: 0xfef3c7, secondary: 0x451a03, belly: 0xfffbeb, paws: 0x451a03 },
+        russian: { primary: 0x64748b, secondary: 0x475569, belly: 0x94a3b8, paws: 0x64748b }
+    };
+
+    const STAGE_SCALE = {
+        kitten: 0.62,
+        adolescent: 0.84,
+        adult: 1.05
+    };
+
+    const gameState = {
+        catName: 'Milo',
+        coat: 'tabby',
+        eyeColor: '#22c55e',
+        stage: 'adult',
+        personality: 'mischievous',
+        needs: {
+            hunger: 85,
+            thirst: 85,
+            energy: 92,
+            hygiene: 90,
+            happiness: 80
+        },
+        humanRep: 65,
+        catBond: 40,
+        huntXP: 0,
+        knockedCount: 0,
+        huntedCount: 0,
+        kittensCount: 0,
+        timeMinutes: 8 * 60, // Starts at 08:00 AM
+        weather: 'Sunny', // Sunny, Rain, Fog
+        cameraMode: 'TPS', // TPS or FPS
+        cameraSens: 1.0,
+        isStalking: false,
+        isSleeping: false,
+        isGrooming: false,
+        isInBox: false,
+        isBeingCarried: false,
+        carriedTimer: 0,
+        carryingPrey: null,
+        quests: [
+            { id: 'knock3', title: 'Tabletop Gravity Test', desc: 'Knock 3 cups, glasses, or books off tables/counters', done: false },
+            { id: 'wake3am', title: '3:00 AM Serenade', desc: 'Meow near your sleeping human at night (22:00 - 05:00)', done: false },
+            { id: 'keyboard', title: 'Supervisor on Duty', desc: 'Sit right on the warm laptop keyboard while human works', done: false },
+            { id: 'hunt1', title: 'Backyard Predator', desc: 'Stalk [C] and catch a mouse, bird, or butterfly', done: false },
+            { id: 'gift1', title: 'Sharing the Trophy', desc: 'Bring caught prey to your human owner', done: false },
+            { id: 'boxhide', title: 'If I Fits, I Sits', desc: 'Hop inside a cardboard box to hide', done: false },
+            { id: 'sunnap', title: 'Solar Recharging', desc: 'Nap [Z] inside a warm golden sunbeam patch', done: false },
+            { id: 'family', title: 'Next Generation', desc: 'Purr [R] near Luna in the garden as an Adult until a kitten arrives', done: false }
+        ]
+    };
+
+    // Toast notification helper
+    function showToast(msg, badge = '🐾') {
+        const container = document.getElementById('toast-container');
+        const el = document.createElement('div');
+        el.className = 'glass-panel px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-white shadow-lg border border-amber-400/40 flex items-center gap-2 transition-all duration-300';
+        el.innerHTML = `<span>${badge}</span><span>${msg}</span>`;
+        container.appendChild(el);
+        setTimeout(() => {
+            el.style.opacity = '0';
+            el.style.transform = 'translateY(-6px)';
+            setTimeout(() => el.remove(), 300);
+        }, 3200);
+    }
+
+    function completeQuest(id) {
+        const q = gameState.quests.find(item => item.id === id);
+        if (q && !q.done) {
+            q.done = true;
+            sound.playChime();
+            showToast(`Goal Completed: ${q.title}!`, '🏆');
+            gameState.needs.happiness = Math.min(100, gameState.needs.happiness + 15);
+            renderQuestList();
+        }
+    }
+
+    // ==========================================
+    // 3. THREE.JS SCENE, LIGHTS & ENVIRONMENT
+    // ==========================================
+    const canvas = document.getElementById('game-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87ceeb);
+    scene.fog = new THREE.FogExp2(0x87ceeb, 0.006);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.15, 250);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x3f6212, 0.35);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.15);
+    sunLight.position.set(25, 42, 20);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 140;
+    const d = 42;
+    sunLight.shadow.camera.left = -d;
+    sunLight.shadow.camera.right = d;
+    sunLight.shadow.camera.top = d;
+    sunLight.shadow.camera.bottom = -d;
+    scene.add(sunLight);
+
+    // Warm indoor point light
+    const indoorLight = new THREE.PointLight(0xffedd5, 0.85, 22);
+    indoorLight.position.set(-10, 4.2, -10);
+    scene.add(indoorLight);
+
+    // Sun & Moon Visual Spheres
+    const sunOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(2.5, 16, 16),
+        new THREE.MeshBasicMaterial({ color: 0xfde047 })
+    );
+    scene.add(sunOrb);
+
+    // Collision & Platform Registry
+    const walkablePlatforms = []; // { minX, maxX, minZ, maxZ, topY, label }
+    const wallColliders = [];     // { minX, maxX, minZ, maxZ, maxY }
+    const knockableObjects = [];  // Dynamic physics props on tables/counters
+    const interactiveZones = [];  // Food bowl, water bowl, cat bed, boxes, scratching post, keyboard, sunbeam
+
+    function addPlatform(x, z, w, d, topY, label = '') {
+        walkablePlatforms.push({
+            minX: x - w / 2,
+            maxX: x + w / 2,
+            minZ: z - d / 2,
+            maxZ: z + d / 2,
+            topY,
+            label
+        });
+    }
+
+    function addSolidWall(x, y, z, w, h, d, material) {
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+        mesh.position.set(x, y, z);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        scene.add(mesh);
+        wallColliders.push({
+            minX: x - w / 2 - 0.25,
+            maxX: x + w / 2 + 0.25,
+            minZ: z - d / 2 - 0.25,
+            maxZ: z + d / 2 + 0.25,
+            maxY: y + h / 2
+        });
+        return mesh;
+    }
+
+    // Build World Geometry
+    function buildOpenWorld() {
+        // Base Grass Ground
+        const grassMat = new THREE.MeshLambertMaterial({ color: 0x4d7c0f });
+        const ground = new THREE.Mesh(new THREE.PlaneGeometry(140, 140), grassMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        // House Hardwood Floor (-18 to -2 in X, -18 to -2 in Z)
+        const woodFloorMat = new THREE.MeshLambertMaterial({ color: 0xb45309 });
+        const houseFloor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.12, 16), woodFloorMat);
+        houseFloor.position.set(-10, 0.06, -10);
+        houseFloor.receiveShadow = true;
+        scene.add(houseFloor);
+
+        // Living Room Rug
+        const rugMat = new THREE.MeshLambertMaterial({ color: 0xbe123c });
+        const rug = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.14, 4.2), rugMat);
+        rug.position.set(-7, 0.08, -7);
+        rug.receiveShadow = true;
+        scene.add(rug);
+
+        // Warm Sunlight Patch on the Living Room Floor
+        const sunPatchMat = new THREE.MeshBasicMaterial({
+            color: 0xfef08a,
+            transparent: true,
+            opacity: 0.38
+        });
+        const sunPatch = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 2.6), sunPatchMat);
+        sunPatch.rotation.x = -Math.PI / 2;
+        sunPatch.position.set(-6.5, 0.16, -4.2);
+        scene.add(sunPatch);
+        interactiveZones.push({
+            type: 'sunbeam',
+            x: -6.5, z: -4.2, radius: 1.8,
+            mesh: sunPatch,
+            prompt: 'Warm Sunbeam — Press [Z] to Nap for Bonus Energy'
+        });
+
+        // House Walls (Cutaway height 2.6m so camera always sees inside clearly, with open cat doorways)
+        const wallMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+        // North wall (Z = -18)
+        addSolidWall(-10, 1.4, -18, 16, 2.8, 0.4, wallMat);
+        // West wall (X = -18)
+        addSolidWall(-18, 1.4, -10, 0.4, 2.8, 16, wallMat);
+        // South wall (Z = -2) with Cat Flap / Open Doorway gap between X=-8 and X=-5.5
+        addSolidWall(-13, 1.4, -2, 10, 2.8, 0.4, wallMat);
+        addSolidWall(-3.75, 1.4, -2, 3.5, 2.8, 0.4, wallMat);
+        // East wall (X = -2) with Garden Doorway gap between Z=-11 and Z=-8.5
+        addSolidWall(-2, 1.4, -14.75, 0.4, 2.8, 6.5, wallMat);
+        addSolidWall(-2, 1.4, -5.25, 0.4, 2.8, 6.5, wallMat);
+
+        // Interior Partition separating Bedroom (NW) & Kitchen (NE)
+        addSolidWall(-10, 1.4, -14.5, 0.3, 2.8, 7, wallMat);
+
+        // 1. BEDROOM (NW Corner: X -17 to -10.5, Z -17 to -11)
+        const bedFrame = new THREE.Mesh(new THREE.BoxGeometry(3.6, 0.65, 4.2), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+        bedFrame.position.set(-15.2, 0.325, -15);
+        bedFrame.castShadow = true;
+        bedFrame.receiveShadow = true;
+        scene.add(bedFrame);
+
+        const mattress = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.35, 4.0), new THREE.MeshLambertMaterial({ color: 0x3b82f6 }));
+        mattress.position.set(-15.2, 0.75, -15);
+        mattress.receiveShadow = true;
+        scene.add(mattress);
+        addPlatform(-15.2, -15, 3.5, 4.1, 0.93, 'Human Bed');
+
+        // Pillows
+        const pillow = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.2, 0.8), new THREE.MeshLambertMaterial({ color: 0xffffff }));
+        pillow.position.set(-15.2, 1.0, -16.4);
+        scene.add(pillow);
+
+        // Work Desk & Laptop Keyboard (X = -15.8, Z = -9.2)
+        const desk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.15, 3.2), new THREE.MeshLambertMaterial({ color: 0x92400e }));
+        desk.position.set(-16.2, 0.575, -9.0);
+        desk.castShadow = true;
+        desk.receiveShadow = true;
+        scene.add(desk);
+        addPlatform(-16.2, -9.0, 2.2, 3.2, 1.15, 'Work Desk');
+
+        // Laptop on Desk
+        const laptopBase = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.06, 0.95), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+        laptopBase.position.set(-15.9, 1.18, -9.0);
+        scene.add(laptopBase);
+        const laptopScreen = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.65, 0.95), new THREE.MeshBasicMaterial({ color: 0x38bdf8 }));
+        laptopScreen.position.set(-16.28, 1.48, -9.0);
+        scene.add(laptopScreen);
+
+        interactiveZones.push({
+            type: 'keyboard',
+            x: -15.9, y: 1.15, z: -9.0, radius: 0.95,
+            prompt: 'Warm Laptop Keyboard — Sit here to interrupt Human work!'
+        });
+
+        // 2. KITCHEN (NE Corner: X -9.5 to -2.5, Z -17.5 to -11.5)
+        const counterMat = new THREE.MeshLambertMaterial({ color: 0x475569 });
+        const counterTop = new THREE.Mesh(new THREE.BoxGeometry(6.2, 1.35, 1.8), counterMat);
+        counterTop.position.set(-6.0, 0.675, -16.6);
+        counterTop.castShadow = true;
+        counterTop.receiveShadow = true;
+        scene.add(counterTop);
+        addPlatform(-6.0, -16.6, 6.2, 1.8, 1.35, 'Kitchen Counter');
+
+        // Kitchen Island Table
+        const island = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.15, 2.0), new THREE.MeshLambertMaterial({ color: 0xd97706 }));
+        island.position.set(-6.0, 0.575, -12.6);
+        island.castShadow = true;
+        island.receiveShadow = true;
+        scene.add(island);
+        addPlatform(-6.0, -12.6, 3.6, 2.0, 1.15, 'Kitchen Table');
+
+        // Cat Food & Water Bowls on Kitchen Floor (X = -8.5, Z = -15.0)
+        const foodBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.22, 16), new THREE.MeshLambertMaterial({ color: 0xef4444 }));
+        foodBowl.position.set(-8.6, 0.18, -14.8);
+        scene.add(foodBowl);
+        const foodKibble = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.24, 12), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+        foodKibble.position.set(-8.6, 0.2, -14.8);
+        scene.add(foodKibble);
+        interactiveZones.push({
+            type: 'food',
+            x: -8.6, z: -14.8, radius: 1.3,
+            prompt: 'Press [E] to Eat Crunchy Kibble (+Hunger)'
+        });
+
+        const waterBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.22, 16), new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
+        waterBowl.position.set(-7.5, 0.18, -14.8);
+        scene.add(waterBowl);
+        const waterSurface = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.24, 12), new THREE.MeshLambertMaterial({ color: 0x38bdf8 }));
+        waterSurface.position.set(-7.5, 0.2, -14.8);
+        scene.add(waterSurface);
+        interactiveZones.push({
+            type: 'water',
+            x: -7.5, z: -14.8, radius: 1.3,
+            prompt: 'Press [E] to Drink Fresh Water (+Thirst)'
+        });
+
+        // 3. LIVING ROOM (South half: X -17 to -2.5, Z -10 to -2.5)
+        // Sofa
+        const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.75, 1.8), new THREE.MeshLambertMaterial({ color: 0x0f766e }));
+        sofaBase.position.set(-6.5, 0.375, -7.2);
+        sofaBase.castShadow = true;
+        sofaBase.receiveShadow = true;
+        scene.add(sofaBase);
+        addPlatform(-6.5, -7.2, 4.4, 1.8, 0.75, 'Living Room Sofa');
+
+        const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(4.4, 1.35, 0.45), new THREE.MeshLambertMaterial({ color: 0x115e59 }));
+        sofaBack.position.set(-6.5, 0.675, -8.0);
+        scene.add(sofaBack);
+        addPlatform(-6.5, -8.0, 4.4, 0.55, 1.35, 'Sofa Backrest');
+
+        // Coffee Table
+        const coffeeTable = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.68, 1.5), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+        coffeeTable.position.set(-6.5, 0.34, -5.0);
+        coffeeTable.castShadow = true;
+        coffeeTable.receiveShadow = true;
+        scene.add(coffeeTable);
+        addPlatform(-6.5, -5.0, 2.8, 1.5, 0.68, 'Coffee Table');
+
+        // Multi-Tier Cat Tree / Scratching Post (X = -3.4, Z = -3.6)
+        const postBase = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.2, 1.4), new THREE.MeshLambertMaterial({ color: 0xfde68a }));
+        postBase.position.set(-3.4, 0.18, -3.6);
+        scene.add(postBase);
+        const postPole = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 2.1, 12), new THREE.MeshLambertMaterial({ color: 0xd97706 }));
+        postPole.position.set(-3.4, 1.15, -3.6);
+        postPole.castShadow = true;
+        scene.add(postPole);
+        const postTop = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 1.3), new THREE.MeshLambertMaterial({ color: 0xfde68a }));
+        postTop.position.set(-3.4, 2.15, -3.6);
+        scene.add(postTop);
+        addPlatform(-3.4, -3.6, 1.3, 1.3, 2.25, 'Cat Tree Perch');
+        interactiveZones.push({
+            type: 'scratchpost',
+            x: -3.4, z: -3.6, radius: 1.4,
+            prompt: 'Press [E] to Scratch Sisal Post (+Happiness)'
+        });
+
+        // Cardboard Box to Hide Inside (X = -11.5, Z = -5.2)
+        const boxGroup = new THREE.Group();
+        const boxMat = new THREE.MeshLambertMaterial({ color: 0xd97706 });
+        const bW = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.65, 1.1), boxMat);
+        bW.position.y = 0.325;
+        boxGroup.add(bW);
+        const boxInside = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.66, 0.92), new THREE.MeshLambertMaterial({ color: 0x451a03 }));
+        boxInside.position.y = 0.35;
+        boxGroup.add(boxInside);
+        boxGroup.position.set(-11.5, 0.12, -5.2);
+        scene.add(boxGroup);
+        interactiveZones.push({
+            type: 'box',
+            x: -11.5, z: -5.2, radius: 1.2,
+            prompt: 'Cardboard Box — Press [E] to Hop Inside & Hide!'
+        });
+
+        // Cozy Cat Bed (X = -11.8, Z = -8.2)
+        const catBed = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.85, 0.25, 18), new THREE.MeshLambertMaterial({ color: 0xf43f5e }));
+        catBed.position.set(-11.8, 0.22, -8.2);
+        scene.add(catBed);
+        interactiveZones.push({
+            type: 'catbed',
+            x: -11.8, z: -8.2, radius: 1.2,
+            prompt: 'Cozy Cat Cushion — Press [Z] to Sleep'
+        });
+
+        // 4. OUTDOOR GARDEN, FENCES, SHED ROOFTOP, STREET & PARK
+        // Backyard Garden Shed with Climbable Steps & Rooftop (X = 11, Z = -12)
+        const shed = new THREE.Mesh(new THREE.BoxGeometry(5.0, 2.7, 4.5), new THREE.MeshLambertMaterial({ color: 0x991b1b }));
+        shed.position.set(11, 1.35, -12);
+        shed.castShadow = true;
+        shed.receiveShadow = true;
+        scene.add(shed);
+        addPlatform(11, -12, 5.2, 4.7, 2.7, 'Garden Shed Rooftop');
+
+        // Stepping crates up to the Garden Shed Roof
+        const crate1 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.9, 1.4), new THREE.MeshLambertMaterial({ color: 0xb45309 }));
+        crate1.position.set(7.8, 0.45, -11.0);
+        crate1.castShadow = true;
+        scene.add(crate1);
+        addPlatform(7.8, -11.0, 1.4, 1.4, 0.9, 'Wooden Crate');
+
+        const crate2 = new THREE.Mesh(new THREE.BoxGeometry(1.4, 1.8, 1.4), new THREE.MeshLambertMaterial({ color: 0x92400e }));
+        crate2.position.set(7.8, 0.9, -12.5);
+        crate2.castShadow = true;
+        scene.add(crate2);
+        addPlatform(7.8, -12.5, 1.4, 1.4, 1.8, 'Tall Crate');
+
+        // Climbable Backyard Fence along X = 3.5 (Z = -18 to -2)
+        const fenceMat = new THREE.MeshLambertMaterial({ color: 0xca8a04 });
+        const fence = new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.45, 16), fenceMat);
+        fence.position.set(3.5, 0.725, -10);
+        fence.castShadow = true;
+        fence.receiveShadow = true;
+        scene.add(fence);
+        addPlatform(3.5, -10, 0.7, 16, 1.45, 'Backyard Fence Top');
+
+        // Street & Sidewalk Running along Z = 7 (X = -50 to 50)
+        const road = new THREE.Mesh(new THREE.BoxGeometry(110, 0.08, 7.5), new THREE.MeshLambertMaterial({ color: 0x334155 }));
+        road.position.set(0, 0.04, 7);
+        road.receiveShadow = true;
+        scene.add(road);
+
+        // Road center dashes
+        for (let rx = -45; rx <= 45; rx += 6) {
+            const stripe = new THREE.Mesh(new THREE.BoxGeometry(2.5, 0.1, 0.25), new THREE.MeshBasicMaterial({ color: 0xfacc15 }));
+            stripe.position.set(rx, 0.05, 7);
+            scene.add(stripe);
+        }
+
+        // Park Pond & Park Benches (South of street: Z = 15 to 35)
+        const pond = new THREE.Mesh(new THREE.CylinderGeometry(5.5, 5.5, 0.1, 24), new THREE.MeshLambertMaterial({ color: 0x0284c7 }));
+        pond.position.set(-10, 0.05, 22);
+        scene.add(pond);
+        interactiveZones.push({
+            type: 'water',
+            x: -10, z: 22, radius: 6.2,
+            prompt: 'Park Pond — Press [E] to Drink Fresh Water'
+        });
+
+        // Park Bench
+        const bench = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.75, 1.1), new THREE.MeshLambertMaterial({ color: 0x78350f }));
+        bench.position.set(-3, 0.375, 18);
+        bench.castShadow = true;
+        scene.add(bench);
+        addPlatform(-3, 18, 3.2, 1.1, 0.75, 'Park Bench');
+
+        // Trees & Bushes across the Backyard, Park & Forest Edge
+        const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c4033 });
+        const leavesMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+        const treeCoords = [
+            [1, -15], [7, -4], [16, -8], [19, -18], [-22, -6],
+            [-18, 18], [-2, 26], [10, 19], [18, 25], [24, 15],
+            [-26, 25], [6, 30], [22, -2]
+        ];
+        treeCoords.forEach(([tx, tz]) => {
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 3.2, 8), trunkMat);
+            trunk.position.set(tx, 1.6, tz);
+            trunk.castShadow = true;
+            scene.add(trunk);
+
+            const crown = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4.5, 8), leavesMat);
+            crown.position.set(tx, 4.5, tz);
+            crown.castShadow = true;
+            scene.add(crown);
+        });
+    }
+
+    // Spawn Knockable Physics Props on Tables, Counters & Desk
+    function spawnKnockableObjects() {
+        // Clear existing meshes if respawning
+        knockableObjects.forEach(obj => scene.remove(obj.mesh));
+        knockableObjects.length = 0;
+
+        const propDefs = [
+            // Coffee Table (-6.5, Y=0.68, -5.0)
+            { name: 'Glass Water Cup', x: -7.2, y: 0.68, z: -4.7, color: 0x7dd3fc, type: 'glass', h: 0.36 },
+            { name: 'Ceramic Coffee Mug', x: -5.8, y: 0.68, z: -5.2, color: 0xf43f5e, type: 'mug', h: 0.32 },
+            { name: 'Pink Yarn Ball', x: -6.4, y: 0.68, z: -4.9, color: 0xec4899, type: 'yarn', h: 0.3 },
+            // Kitchen Island (-6.0, Y=1.15, -12.6)
+            { name: 'Milk Bottle', x: -7.1, y: 1.15, z: -12.2, color: 0xf8fafc, type: 'glass', h: 0.45 },
+            { name: 'Wine Glass', x: -5.1, y: 1.15, z: -12.9, color: 0x38bdf8, type: 'glass', h: 0.42 },
+            { name: 'Soda Can', x: -6.0, y: 1.15, z: -12.0, color: 0xef4444, type: 'mug', h: 0.32 },
+            // Kitchen Counter (-6.0, Y=1.35, -16.6)
+            { name: 'Spice Jar', x: -7.8, y: 1.35, z: -16.0, color: 0xf59e0b, type: 'glass', h: 0.34 },
+            { name: 'Cookbook', x: -4.2, y: 1.35, z: -16.1, color: 0x8b5cf6, type: 'book', h: 0.38 },
+            // Work Desk (-16.2, Y=1.15, -9.0)
+            { name: 'Human Espresso Mug', x: -15.5, y: 1.15, z: -8.1, color: 0xfacc15, type: 'mug', h: 0.32 },
+            { name: 'Desk Pen Holder', x: -15.5, y: 1.15, z: -9.9, color: 0x10b981, type: 'mug', h: 0.34 }
+        ];
+
+        propDefs.forEach(def => {
+            let geom;
+            if (def.type === 'yarn') {
+                geom = new THREE.SphereGeometry(0.18, 12, 12);
+            } else if (def.type === 'book') {
+                geom = new THREE.BoxGeometry(0.28, def.h, 0.22);
+            } else {
+                geom = new THREE.CylinderGeometry(0.13, 0.11, def.h, 12);
+            }
+            const mat = new THREE.MeshLambertMaterial({
+                color: def.color,
+                transparent: def.type === 'glass',
+                opacity: def.type === 'glass' ? 0.78 : 1.0
+            });
+            const mesh = new THREE.Mesh(geom, mat);
+            mesh.position.set(def.x, def.y + def.h / 2, def.z);
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            knockableObjects.push({
+                name: def.name,
+                type: def.type,
+                mesh,
+                h: def.h,
+                restY: def.y + def.h / 2,
+                vx: 0, vy: 0, vz: 0,
+                knockedOff: false
+            });
+        });
+    }
+
+    buildOpenWorld();
+    spawnKnockableObjects();
+
+    // ==========================================
+    // 4. PROCEDURAL ARTICULATED 3D CAT MODEL
+    // ==========================================
+    function createCatRig(coatKey, eyeHex, scaleFactor = 1.0) {
+        const colors = COAT_PRESETS[coatKey] || COAT_PRESETS.tabby;
+        const root = new THREE.Group();
+
+        const primaryMat = new THREE.MeshLambertMaterial({ color: colors.primary });
+        const secondaryMat = new THREE.MeshLambertMaterial({ color: colors.secondary });
+        const bellyMat = new THREE.MeshLambertMaterial({ color: colors.belly });
+        const pawMat = new THREE.MeshLambertMaterial({ color: colors.paws });
+        const eyeMat = new THREE.MeshBasicMaterial({ color: eyeHex });
+        const pinkMat = new THREE.MeshLambertMaterial({ color: 0xfda4af });
+
+        // Body group (pivots for crouch, sit, stretch)
+        const bodyGroup = new THREE.Group();
+        bodyGroup.position.y = 0.42;
+        root.add(bodyGroup);
+
+        // Torso
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.76), primaryMat);
+        torso.castShadow = true;
+        bodyGroup.add(torso);
+
+        // Belly/Chest patch
+        const chest = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.26, 0.35), bellyMat);
+        chest.position.set(0, -0.05, 0.23);
+        bodyGroup.add(chest);
+
+        // Stripes on back
+        for (let s = -0.2; s <= 0.2; s += 0.18) {
+            const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.12, 0.08), secondaryMat);
+            stripe.position.set(0, 0.12, s);
+            bodyGroup.add(stripe);
+        }
+
+        // Head Group
+        const headGroup = new THREE.Group();
+        headGroup.position.set(0, 0.22, 0.42);
+        bodyGroup.add(headGroup);
+
+        const skull = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.3, 0.32), primaryMat);
+        skull.castShadow = true;
+        headGroup.add(skull);
+
+        const muzzle = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.14, 0.12), bellyMat);
+        muzzle.position.set(0, -0.06, 0.18);
+        headGroup.add(muzzle);
+
+        const nose = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.05, 0.04), pinkMat);
+        nose.position.set(0, -0.02, 0.24);
+        headGroup.add(nose);
+
+        // Eyes
+        const leftEye = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.04), eyeMat);
+        leftEye.position.set(0.09, 0.04, 0.16);
+        headGroup.add(leftEye);
+
+        const rightEye = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.07, 0.04), eyeMat);
+        rightEye.position.set(-0.09, 0.04, 0.16);
+        headGroup.add(rightEye);
+
+        // Ears
+        const earGeom = new THREE.ConeGeometry(0.09, 0.18, 4);
+        const leftEar = new THREE.Mesh(earGeom, secondaryMat);
+        leftEar.position.set(0.11, 0.22, 0.02);
+        leftEar.rotation.z = -0.15;
+        headGroup.add(leftEar);
+
+        const rightEar = new THREE.Mesh(earGeom, secondaryMat);
+        rightEar.position.set(-0.11, 0.22, 0.02);
+        rightEar.rotation.z = 0.15;
+        headGroup.add(rightEar);
+
+        // Articulated Tail
+        const tailGroup = new THREE.Group();
+        tailGroup.position.set(0, 0.1, -0.38);
+        bodyGroup.add(tailGroup);
+
+        const tailMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 0.55, 8), secondaryMat);
+        tailMesh.position.set(0, 0.22, -0.12);
+        tailMesh.rotation.x = -0.65;
+        tailGroup.add(tailMesh);
+
+        // 4 Articulated Legs
+        function makeLeg(x, z) {
+            const legPivot = new THREE.Group();
+            legPivot.position.set(x, -0.1, z);
+            const upper = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.28, 0.1), primaryMat);
+            upper.position.y = -0.14;
+            upper.castShadow = true;
+            legPivot.add(upper);
+
+            const paw = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.08, 0.13), pawMat);
+            paw.position.set(0, -0.28, 0.02);
+            legPivot.add(paw);
+
+            bodyGroup.add(legPivot);
+            return legPivot;
+        }
+
+        const legFL = makeLeg(0.13, 0.26);
+        const legFR = makeLeg(-0.13, 0.26);
+        const legBL = makeLeg(0.13, -0.26);
+        const legBR = makeLeg(-0.13, -0.26);
+
+        root.scale.setScalar(scaleFactor);
+
+        return {
+            root,
+            bodyGroup,
+            headGroup,
+            tailGroup,
+            legs: { legFL, legFR, legBL, legBR },
+            mats: { primaryMat, secondaryMat, bellyMat, pawMat, eyeMat }
+        };
+    }
+
+    // Create Player Cat
+    let playerCat = createCatRig(gameState.coat, gameState.eyeColor, STAGE_SCALE[gameState.stage]);
+    playerCat.root.position.set(-8, 0.12, -6);
+    scene.add(playerCat.root);
+
+    function rebuildPlayerAppearance() {
+        const pos = playerCat.root.position.clone();
+        const rotY = playerCat.root.rotation.y;
+        scene.remove(playerCat.root);
+        playerCat = createCatRig(gameState.coat, gameState.eyeColor, STAGE_SCALE[gameState.stage]);
+        playerCat.root.position.copy(pos);
+        playerCat.root.rotation.y = rotY;
+        scene.add(playerCat.root);
+    }
+
+    // ==========================================
+    // 5. NPCs: HUMAN OWNER, LUNA CAT, DOG, PREY & KITTENS
+    // ==========================================
+    // Human Owner Model
+    const humanNPC = {
+        group: new THREE.Group(),
+        state: 'Working at Desk', // 'Sleeping in Bed', 'Working at Desk', 'Walking to Kitchen'
+        swipeTimer: 0
+    };
+
+    function buildHumanNPC() {
+        const g = humanNPC.group;
+        const legs = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.85, 0.28), new THREE.MeshLambertMaterial({ color: 0x1e3a8a }));
+        legs.position.y = 0.425;
+        g.add(legs);
+
+        const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.75, 0.32), new THREE.MeshLambertMaterial({ color: 0x10b981 }));
+        torso.position.y = 1.22;
+        torso.castShadow = true;
+        g.add(torso);
+
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.36, 0.34), new THREE.MeshLambertMaterial({ color: 0xfdba74 }));
+        head.position.y = 1.82;
+        head.castShadow = true;
+        g.add(head);
+
+        const hair = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.14, 0.36), new THREE.MeshLambertMaterial({ color: 0x451a03 }));
+        hair.position.y = 2.02;
+        g.add(hair);
+
+        g.position.set(-14.8, 0.12, -9.0);
+        scene.add(g);
+    }
+    buildHumanNPC();
+
+    // Friendly Neighborhood Cat "Luna" (Russian Blue in Garden)
+    const lunaCat = createCatRig('russian', '#38bdf8', 1.0);
+    lunaCat.root.position.set(5.5, 0.0, -7.5);
+    scene.add(lunaCat.root);
+    let lunaAngle = 0;
+
+    // Patrolling Dog "Buster" in the Street/Alley
+    const dogGroup = new THREE.Group();
+    function buildDogNPC() {
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.52, 1.05), new THREE.MeshLambertMaterial({ color: 0x854d0e }));
+        body.position.y = 0.55;
+        body.castShadow = true;
+        dogGroup.add(body);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.42, 0.48), new THREE.MeshLambertMaterial({ color: 0x713f12 }));
+        head.position.set(0, 0.82, 0.58);
+        dogGroup.add(head);
+        dogGroup.position.set(8, 0, 5.5);
+        scene.add(dogGroup);
+    }
+    buildDogNPC();
+    let dogPatrolT = 0;
+    let dogScaredTimer = 0;
+
+    // Kittens Array (Spawned when bonding with Luna as an Adult)
+    const kittens = [];
+    function spawnKitten() {
+        const coatChoices = [gameState.coat, 'russian', 'calico', 'tuxedo'];
+        const chosenCoat = coatChoices[kittens.length % coatChoices.length];
+        const kit = createCatRig(chosenCoat, '#22c55e', 0.48);
+        kit.root.position.set(
+            playerCat.root.position.x + (Math.random() - 0.5) * 1.5,
+            playerCat.root.position.y,
+            playerCat.root.position.z + (Math.random() - 0.5) * 1.5
+        );
+        scene.add(kit.root);
+        kittens.push(kit);
+        gameState.kittensCount = kittens.length;
+        document.getElementById('hud-kittens').textContent = gameState.kittensCount;
+        completeQuest('family');
+        showToast(`A new kitten joined your family! It follows you everywhere.`, '🍼');
+    }
+
+    // Huntable Prey System (Mice, Birds, Butterflies)
+    const preyList = [];
+    function spawnPrey() {
+        const types = [
+            { name: 'Field Mouse', kind: 'mouse', color: 0x9ca3af, y: 0.12, speed: 2.2 },
+            { name: 'Bluejay Bird', kind: 'bird', color: 0x38bdf8, y: 0.18, speed: 2.8 },
+            { name: 'Monarch Butterfly', kind: 'butterfly', color: 0xf97316, y: 0.65, speed: 1.8 }
+        ];
+        for (let i = 0; i < 9; i++) {
+            const def = types[i % types.length];
+            const mesh = new THREE.Mesh(
+                def.kind === 'butterfly'
+                    ? new THREE.OctahedronGeometry(0.16)
+                    : new THREE.BoxGeometry(0.22, 0.16, 0.34),
+                new THREE.MeshLambertMaterial({ color: def.color })
+            );
+            const px = -12 + Math.random() * 34;
+            const pz = -15 + Math.random() * 38;
+            mesh.position.set(px, def.y, pz);
+            mesh.castShadow = true;
+            scene.add(mesh);
+
+            preyList.push({
+                name: def.name,
+                kind: def.kind,
+                baseY: def.y,
+                speed: def.speed,
+                mesh,
+                dir: Math.random() * Math.PI * 2,
+                changeTimer: 1 + Math.random() * 3,
+                caught: false
+            });
+        }
+    }
+    spawnPrey();
+
+    // Weather Rain Particles
+    const rainCount = 450;
+    const rainGeo = new THREE.BufferGeometry();
+    const rainPositions = new Float32Array(rainCount * 3);
+    for (let i = 0; i < rainCount * 3; i += 3) {
+        rainPositions[i] = (Math.random() - 0.5) * 60;
+        rainPositions[i + 1] = Math.random() * 25;
+        rainPositions[i + 2] = (Math.random() - 0.5) * 60;
+    }
+    rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+    const rainMat = new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.18, transparent: true, opacity: 0.7 });
+    const rainSystem = new THREE.Points(rainGeo, rainMat);
+    rainSystem.visible = false;
+    scene.add(rainSystem);
+
+    // ==========================================
+    // 6. PLAYER CONTROLS, PHYSICS & CAMERA ORBIT
+    // ==========================================
+    const keys = {};
+    const touchMove = { forward: false, backward: false, left: false, right: false };
+
+    let playerVelY = 0;
+    let isGrounded = true;
+    let swipeAnimTime = 0;
+    let walkCycle = 0;
+    let currentPlatformLabel = 'Ground';
+
+    // Camera spherical orbit coordinates
+    let camYaw = 0.4;
+    let camPitch = 0.42;
+    let isDraggingCam = false;
+    let prevPointer = { x: 0, y: 0 };
+
+    window.addEventListener('keydown', (e) => {
+        if (document.activeElement && document.activeElement.tagName === 'INPUT') return;
+        const code = e.code;
+        keys[code] = true;
+
+        if (code === 'Space') {
+            e.preventDefault();
+            triggerJump();
+        } else if (code === 'KeyE') {
+            triggerPawSwipeOrInteract();
+        } else if (code === 'KeyC') {
+            toggleStalkMode();
+        } else if (code === 'KeyM') {
+            triggerMeow();
+        } else if (code === 'KeyR') {
+            triggerPurrAndRub();
+        } else if (code === 'KeyH') {
+            triggerHiss();
+        } else if (code === 'KeyG') {
+            triggerGroom();
+        } else if (code === 'KeyZ') {
+            toggleSleep();
+        } else if (code === 'KeyV') {
+            toggleCameraPerspective();
+        }
+    });
+
+    window.addEventListener('keyup', (e) => {
+        keys[e.code] = false;
+    });
+
+    // Mouse / Touch Camera Drag on Canvas
+    canvas.addEventListener('mousedown', (e) => {
+        isDraggingCam = true;
+        prevPointer = { x: e.clientX, y: e.clientY };
+    });
+    window.addEventListener('mouseup', () => { isDraggingCam = false; });
+    window.addEventListener('mousemove', (e) => {
+        if (!isDraggingCam) return;
+        const dx = e.clientX - prevPointer.x;
+        const dy = e.clientY - prevPointer.y;
+        prevPointer = { x: e.clientX, y: e.clientY };
+        camYaw -= dx * 0.007 * gameState.cameraSens;
+        camPitch = Math.max(0.08, Math.min(1.25, camPitch + dy * 0.006 * gameState.cameraSens));
+    });
+
+    canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 1) {
+            isDraggingCam = true;
+            prevPointer = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        }
+    }, { passive: true });
+    window.addEventListener('touchend', () => { isDraggingCam = false; });
+    window.addEventListener('touchmove', (e) => {
+        if (!isDraggingCam || e.touches.length !== 1) return;
+        const dx = e.touches[0].clientX - prevPointer.x;
+        const dy = e.touches[0].clientY - prevPointer.y;
+        prevPointer = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        camYaw -= dx * 0.007 * gameState.cameraSens;
+        camPitch = Math.max(0.08, Math.min(1.25, camPitch + dy * 0.006 * gameState.cameraSens));
+    }, { passive: true });
+
+    // Mobile Touch D-Pad Listeners
+    document.querySelectorAll('.touch-dir').forEach(btn => {
+        const dir = btn.dataset.move;
+        btn.addEventListener('touchstart', (e) => { e.preventDefault(); touchMove[dir] = true; });
+        btn.addEventListener('touchend', (e) => { e.preventDefault(); touchMove[dir] = false; });
+        btn.addEventListener('mousedown', () => { touchMove[dir] = true; });
+        btn.addEventListener('mouseup', () => { touchMove[dir] = false; });
+    });
+
+    // ==========================================
+    // 7. CAT ACTIONS & INSTINCT TRIGGERS
+    // ==========================================
+    function triggerJump() {
+        if (gameState.isBeingCarried) {
+            gameState.isBeingCarried = false;
+            showToast('Hopped down from your human\'s arms!', '🐾');
+            return;
+        }
+        if (gameState.isInBox) {
+            gameState.isInBox = false;
+            playerCat.root.position.y += 0.6;
+            showToast('Popped out of the cardboard box!', '📦');
+        }
+        if (gameState.isSleeping) gameState.isSleeping = false;
+        if (isGrounded) {
+            playerVelY = 7.4;
+            isGrounded = false;
+        }
+    }
+
+    function toggleStalkMode() {
+        gameState.isStalking = !gameState.isStalking;
+        const btn = document.getElementById('act-stalk');
+        btn.classList.toggle('active-state', gameState.isStalking);
+        showToast(gameState.isStalking ? 'Crouching & stalking quietly... prey won\'t flee!' : 'Standing tall again.', '🐆');
+    }
+
+    function triggerMeow() {
+        const pitch = gameState.stage === 'kitten' ? 1.35 : (gameState.stage === 'adolescent' ? 1.15 : 1.0);
+        sound.playMeow(pitch);
+
+        // Check if near sleeping human at night (3AM wake-up call!)
+        const distHuman = playerCat.root.position.distanceTo(humanNPC.group.position);
+        const hour = Math.floor(gameState.timeMinutes / 60);
+        const isNight = (hour >= 22 || hour < 6);
+
+        if (distHuman < 3.8) {
+            if (isNight && humanNPC.state === 'Sleeping in Bed') {
+                completeQuest('wake3am');
+                humanNPC.state = 'Awoken by 3AM Meows!';
+                showToast('You woke your human up at 3 AM demanding breakfast!', '😹');
+                gameState.needs.hunger = Math.min(100, gameState.needs.hunger + 20);
+            } else {
+                showToast('Your human smiles and tosses you a treat!', '🍖');
+                gameState.needs.hunger = Math.min(100, gameState.needs.hunger + 12);
+                gameState.humanRep = Math.min(100, gameState.humanRep + 4);
+            }
+        } else {
+            showToast('Meow! 🎵', '🐱');
+        }
+    }
+
+    function triggerPurrAndRub() {
+        sound.playPurr();
+        gameState.needs.happiness = Math.min(100, gameState.needs.happiness + 8);
+        const bonus = gameState.personality === 'cuddly' ? 14 : 10;
+
+        // Check proximity to Human Owner
+        const distHuman = playerCat.root.position.distanceTo(humanNPC.group.position);
+        if (distHuman < 2.8) {
+            gameState.humanRep = Math.min(100, gameState.humanRep + bonus);
+            if (!gameState.isBeingCarried && Math.random() < 0.45) {
+                gameState.isBeingCarried = true;
+                gameState.carriedTimer = 5.5;
+                showToast('You rubbed against your human\'s legs! They picked you up for cuddles!', '🥰');
+            } else {
+                showToast('Purrrr... rubbing against your human\'s legs (+Bond)!', '💖');
+            }
+            return;
+        }
+
+        // Check proximity to Luna (Friendly Cat in Garden)
+        const distLuna = playerCat.root.position.distanceTo(lunaCat.root.position);
+        if (distLuna < 2.8) {
+            gameState.catBond = Math.min(100, gameState.catBond + 20);
+            showToast(`Purring with Luna! Cat Bond: ${Math.round(gameState.catBond)}%`, '🐾');
+            if (gameState.catBond >= 80 && gameState.stage === 'adult' && kittens.length < 3) {
+                spawnKitten();
+            } else if (gameState.catBond >= 80 && gameState.stage !== 'adult') {
+                showToast('Switch to Adult stage in Fur Customization to raise kittens with Luna!', '🍼');
+            }
+            return;
+        }
+
+        showToast('Purrrrr... vibrating with feline contentment.', '💖');
+    }
+
+    function triggerHiss() {
+        sound.playHiss();
+        const distDog = playerCat.root.position.distanceTo(dogGroup.position);
+        if (distDog < 5.0) {
+            dogScaredTimer = 6.0;
+            showToast('HISS! You arched your back and scared Buster the dog away!', '💢');
+            gameState.needs.happiness = Math.min(100, gameState.needs.happiness + 10);
+        } else {
+            showToast('Hiss! Showing off your sharp fangs.', '💢');
+        }
+    }
+
+    function triggerGroom() {
+        gameState.isGrooming = true;
+        gameState.needs.hygiene = Math.min(100, gameState.needs.hygiene + 28);
+        showToast('Grooming fur clean and shiny (+Hygiene)!', '👅');
+        setTimeout(() => { gameState.isGrooming = false; }, 1200);
+    }
+
+    function toggleSleep() {
+        gameState.isSleeping = !gameState.isSleeping;
+        const btn = document.getElementById('act-sleep');
+        btn.classList.toggle('active-state', gameState.isSleeping);
+        if (gameState.isSleeping) {
+            // Check if inside the sunbeam patch
+            const sunZone = interactiveZones.find(z => z.type === 'sunbeam');
+            if (sunZone && Math.hypot(playerCat.root.position.x - sunZone.x, playerCat.root.position.z - sunZone.z) < sunZone.radius) {
+                completeQuest('sunnap');
+                showToast('Curled up for a warm nap inside the golden sunbeam!', '☀️');
+            } else {
+                showToast('Curled up for a cozy cat nap... Zzz', '💤');
+            }
+        } else {
+            showToast('Stretched paws and woke up refreshed!', '🐱');
+        }
+    }
+
+    function toggleCameraPerspective() {
+        gameState.cameraMode = gameState.cameraMode === 'TPS' ? 'FPS' : 'TPS';
+        document.getElementById('cam-mode-label').textContent = gameState.cameraMode === 'TPS' ? '3rd POV' : '1st POV';
+        document.getElementById('fpv-overlay').classList.toggle('hidden', gameState.cameraMode !== 'FPS');
+        playerCat.root.visible = gameState.cameraMode === 'TPS';
+        showToast(gameState.cameraMode === 'FPS' ? 'First-Person Cat Vision enabled!' : 'Third-Person Camera enabled.', '🎥');
+    }
+
+    function triggerPawSwipeOrInteract() {
+        swipeAnimTime = 0.35;
+        const catPos = playerCat.root.position;
+
+        // 1. If carrying caught prey and near human, gift it!
+        if (gameState.carryingPrey) {
+            const distHuman = catPos.distanceTo(humanNPC.group.position);
+            if (distHuman < 3.0) {
+                completeQuest('gift1');
+                gameState.humanRep = Math.min(100, gameState.humanRep + 15);
+                showToast(`Gifted ${gameState.carryingPrey} to your human! They are impressed!`, '🎁');
+                gameState.carryingPrey = null;
+                document.getElementById('carrying-badge').classList.add('hidden');
+                return;
+            }
+        }
+
+        // 2. Check Huntable Prey within pounce range
+        const pounceRange = gameState.personality === 'hunter' ? 2.6 : 2.1;
+        for (const prey of preyList) {
+            if (!prey.caught && catPos.distanceTo(prey.mesh.position) < pounceRange) {
+                prey.caught = true;
+                prey.mesh.visible = false;
+                gameState.huntXP += 25;
+                gameState.huntedCount++;
+                gameState.carryingPrey = prey.name;
+                document.getElementById('hud-xp').textContent = gameState.huntXP;
+                document.getElementById('carrying-item-name').textContent = prey.name;
+                document.getElementById('carrying-badge').classList.remove('hidden');
+                sound.playChime();
+                completeQuest('hunt1');
+                showToast(`Pounced and caught a ${prey.name}! (+25 Hunt XP)`, '🐁');
+                // Respawn prey after 14 seconds
+                setTimeout(() => {
+                    prey.caught = false;
+                    prey.mesh.position.set(-10 + Math.random() * 28, prey.baseY, -12 + Math.random() * 32);
+                    prey.mesh.visible = true;
+                }, 14000);
+                return;
+            }
+        }
+
+        // 3. Check Knockable Table/Counter Objects within paw reach
+        let knockedSomething = false;
+        for (const obj of knockableObjects) {
+            const dist = catPos.distanceTo(obj.mesh.position);
+            if (dist < 1.75) {
+                const dirX = (obj.mesh.position.x - catPos.x) || 0.5;
+                const dirZ = (obj.mesh.position.z - catPos.z) || 0.5;
+                const len = Math.hypot(dirX, dirZ) || 1;
+                obj.vx = (dirX / len) * 4.8 + (Math.random() - 0.5) * 1.5;
+                obj.vy = 2.4;
+                obj.vz = (dirZ / len) * 4.8 + (Math.random() - 0.5) * 1.5;
+                sound.playGlassClatter(obj.type === 'glass');
+                knockedSomething = true;
+
+                if (!obj.knockedOff) {
+                    obj.knockedOff = true;
+                    gameState.knockedCount++;
+                    gameState.needs.happiness = Math.min(100, gameState.needs.happiness + 10);
+                    gameState.humanRep = Math.max(0, gameState.humanRep - 3);
+                    showToast(`Swiped ${obj.name} right off the edge! *CLATTER*`, '🐾');
+                    if (gameState.knockedCount >= 3) completeQuest('knock3');
+                }
+            }
+        }
+        if (knockedSomething) return;
+
+        // 4. Check Interactive Zones (Food, Water, Box, Scratching Post)
+        for (const zone of interactiveZones) {
+            const dist = Math.hypot(catPos.x - zone.x, catPos.z - zone.z);
+            if (dist < zone.radius) {
+                if (zone.type === 'food') {
+                    gameState.needs.hunger = Math.min(100, gameState.needs.hunger + 35);
+                    sound.playChime();
+                    showToast('Crunch crunch! Ate delicious cat food (+35% Hunger).', '🍖');
+                    return;
+                } else if (zone.type === 'water') {
+                    gameState.needs.thirst = Math.min(100, gameState.needs.thirst + 38);
+                    sound.playChime();
+                    showToast('Lap lap! Drank cool fresh water (+38% Thirst).', '💧');
+                    return;
+                } else if (zone.type === 'scratchpost') {
+                    gameState.needs.happiness = Math.min(100, gameState.needs.happiness + 18);
+                    sound.playHiss();
+                    showToast('Scratched the sisal post! Claws feel sharp and great!', '🐾');
+                    return;
+                } else if (zone.type === 'box') {
+                    gameState.isInBox = !gameState.isInBox;
+                    if (gameState.isInBox) {
+                        playerCat.root.position.set(zone.x, 0.14, zone.z);
+                        completeQuest('boxhide');
+                        showToast('Hopped inside the cardboard box! Perfectly hidden.', '📦');
+                    } else {
+                        playerCat.root.position.set(zone.x + 0.9, 0.14, zone.z);
+                        showToast('Hopped out of the box.', '📦');
+                    }
+                    return;
+                }
+            }
+        }
+    }
+
+    // ==========================================
+    // 8. UI BINDINGS & SAVE/LOAD SYSTEM
+    // ==========================================
+    document.getElementById('act-jump').addEventListener('click', triggerJump);
+    document.getElementById('act-swipe').addEventListener('click', triggerPawSwipeOrInteract);
+    document.getElementById('act-stalk').addEventListener('click', toggleStalkMode);
+    document.getElementById('act-meow').addEventListener('click', triggerMeow);
+    document.getElementById('act-purr').addEventListener('click', triggerPurrAndRub);
+    document.getElementById('act-hiss').addEventListener('click', triggerHiss);
+    document.getElementById('act-groom').addEventListener('click', triggerGroom);
+    document.getElementById('act-sleep').addEventListener('click', toggleSleep);
+    document.getElementById('act-camera').addEventListener('click', toggleCameraPerspective);
+
+    document.getElementById('drop-item-btn').addEventListener('click', () => {
+        if (!gameState.carryingPrey) return;
+        const distHuman = playerCat.root.position.distanceTo(humanNPC.group.position);
+        if (distHuman < 3.5) {
+            completeQuest('gift1');
+            gameState.humanRep = Math.min(100, gameState.humanRep + 15);
+            showToast(`Presented ${gameState.carryingPrey} to your human!`, '🎁');
+        } else {
+            showToast(`Ate the ${gameState.carryingPrey} (+25% Hunger)!`, '🍖');
+            gameState.needs.hunger = Math.min(100, gameState.needs.hunger + 25);
+        }
+        gameState.carryingPrey = null;
+        document.getElementById('carrying-badge').classList.add('hidden');
+    });
+
+    // Weather Cycle Button
+    const weathers = [
+        { name: 'Sunny', icon: '☀️' },
+        { name: 'Rain', icon: '🌧️' },
+        { name: 'Fog', icon: '🌫️' }
+    ];
+    document.getElementById('weather-cycle-btn').addEventListener('click', () => {
+        const idx = weathers.findIndex(w => w.name === gameState.weather);
+        const next = weathers[(idx + 1) % weathers.length];
+        gameState.weather = next.name;
+        document.getElementById('weather-icon').textContent = next.icon;
+        document.getElementById('weather-label').textContent = next.name;
+        rainSystem.visible = (next.name === 'Rain');
+        showToast(`Weather changed to ${next.name}`, next.icon);
+    });
+
+    // Time Skip to 3:00 AM / 10:00 AM Button
+    document.getElementById('time-skip-btn').addEventListener('click', () => {
+        const hour = Math.floor(gameState.timeMinutes / 60);
+        if (hour >= 22 || hour < 5) {
+            gameState.timeMinutes = 10 * 60; // Jump to 10:00 AM
+            showToast('Fast-forwarded to 10:00 AM Daytime!', '☀️');
+        } else {
+            gameState.timeMinutes = 3 * 60; // Jump to 3:00 AM
+            showToast('It is now 3:00 AM! Time for midnight zoomies or waking your human!', '🌙');
+        }
+    });
+
+    // Collapse/Expand Stats HUD
+    document.getElementById('toggle-needs-collapse').addEventListener('click', (e) => {
+        const container = document.getElementById('needs-bars-container');
+        container.classList.toggle('hidden');
+        e.currentTarget.textContent = container.classList.contains('hidden') ? '▶' : '▼';
+    });
+
+    // Modal Open/Close Handlers
+    document.getElementById('btn-open-customize').addEventListener('click', () => {
+        document.getElementById('modal-customize').classList.remove('hidden');
+    });
+    document.getElementById('btn-open-quests').addEventListener('click', () => {
+        renderQuestList();
+        document.getElementById('modal-quests').classList.remove('hidden');
+    });
+    document.getElementById('btn-open-help').addEventListener('click', () => {
+        document.getElementById('modal-help').classList.remove('hidden');
+    });
+
+    document.querySelectorAll('[data-close-modal]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const modalId = btn.dataset.closeModal;
+            document.getElementById(modalId).classList.add('hidden');
+        });
+    });
+
+    // Customization Controls
+    document.getElementById('input-cat-name').addEventListener('input', (e) => {
+        gameState.catName = e.target.value.trim() || 'Milo';
+        document.getElementById('hud-cat-name').textContent = gameState.catName;
+    });
+
+    document.querySelectorAll('.coat-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.coat-btn').forEach(b => b.classList.replace('border-amber-400', 'border-transparent'));
+            btn.classList.replace('border-transparent', 'border-amber-400');
+            gameState.coat = btn.dataset.coat;
+            rebuildPlayerAppearance();
+        });
+    });
+
+    document.querySelectorAll('.eye-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.eye-btn').forEach(b => b.classList.replace('border-emerald-400', 'border-transparent'));
+            btn.classList.replace('border-transparent', 'border-emerald-400');
+            gameState.eyeColor = btn.dataset.eye;
+            rebuildPlayerAppearance();
+        });
+    });
+
+    document.querySelectorAll('.stage-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+            document.querySelectorAll('.stage-btn').forEach(b => b.classList.replace('border-amber-400', 'border-transparent'));
+            btn.classList.replace('border-transparent', 'border-amber-400');
+            gameState.stage = btn.dataset.stage;
+            document.getElementById('hud-stage-badge').textContent = gameState.stage;
+            rebuildPlayerAppearance();
+        });
+    });
+
+    document.getElementById('select-personality').addEventListener('change', (e) => {
+        gameState.personality = e.target.value;
+    });
+
+    // Settings Controls
+    document.getElementById('slider-sensitivity').addEventListener('input', (e) => {
+        gameState.cameraSens = parseFloat(e.target.value);
+        document.getElementById('sens-val').textContent = gameState.cameraSens.toFixed(1) + 'x';
+    });
+
+    document.getElementById('btn-toggle-audio').addEventListener('click', (e) => {
+        sound.enabled = !sound.enabled;
+        e.currentTarget.textContent = sound.enabled ? '🔊 Enabled' : '🔇 Muted';
+    });
+
+    document.getElementById('btn-reset-world').addEventListener('click', () => {
+        spawnKnockableObjects();
+        showToast('All cups, mugs, and books placed back on tables!', '🔄');
+        document.getElementById('modal-help').classList.add('hidden');
+    });
+
+    // Save / Load LocalStorage
+    document.getElementById('btn-save-game').addEventListener('click', () => {
+        try {
+            const payload = {
+                catName: gameState.catName,
+                coat: gameState.coat,
+                eyeColor: gameState.eyeColor,
+                stage: gameState.stage,
+                personality: gameState.personality,
+                needs: gameState.needs,
+                humanRep: gameState.humanRep,
+                catBond: gameState.catBond,
+                huntXP: gameState.huntXP,
+                knockedCount: gameState.knockedCount,
+                huntedCount: gameState.huntedCount,
+                questsDone: gameState.quests.filter(q => q.done).map(q => q.id)
+            };
+            localStorage.setItem('pawlife_save_v1', JSON.stringify(payload));
+            sound.playChime();
+            showToast('Cat life progress saved to browser storage!', '💾');
+        } catch (err) {
+            showToast('Saved in session memory!', '💾');
+        }
+    });
+
+    document.getElementById('btn-load-save').addEventListener('click', () => {
+        try {
+            const raw = localStorage.getItem('pawlife_save_v1');
+            if (!raw) {
+                showToast('No saved cat profile found yet.', '📂');
+                return;
+            }
+            const data = JSON.parse(raw);
+            gameState.catName = data.catName || 'Milo';
+            gameState.coat = data.coat || 'tabby';
+            gameState.eyeColor = data.eyeColor || '#22c55e';
+            gameState.stage = data.stage || 'adult';
+            gameState.needs = data.needs || gameState.needs;
+            gameState.humanRep = data.humanRep ?? 65;
+            gameState.catBond = data.catBond ?? 40;
+            gameState.huntXP = data.huntXP ?? 0;
+            gameState.knockedCount = data.knockedCount ?? 0;
+            gameState.huntedCount = data.huntedCount ?? 0;
+            if (Array.isArray(data.questsDone)) {
+                gameState.quests.forEach(q => {
+                    q.done = data.questsDone.includes(q.id);
+                });
+            }
+            document.getElementById('hud-cat-name').textContent = gameState.catName;
+            document.getElementById('hud-stage-badge').textContent = gameState.stage;
+            document.getElementById('hud-xp').textContent = gameState.huntXP;
+            rebuildPlayerAppearance();
+            showToast(`Loaded ${gameState.catName}'s saved world!`, '📂');
+            document.getElementById('modal-help').classList.add('hidden');
+        } catch (err) {
+            showToast('Could not read save data.', '⚠️');
+        }
+    });
+
+    function renderQuestList() {
+        const container = document.getElementById('quest-list-container');
+        container.innerHTML = '';
+        gameState.quests.forEach(q => {
+            const row = document.createElement('div');
+            row.className = `p-3 rounded-2xl border flex items-center justify-between ${
+                q.done
+                    ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-100'
+                    : 'bg-slate-800/70 border-slate-700 text-slate-200'
+            }`;
+            row.innerHTML = `
+                <div>
+                    <div class="font-bold text-sm flex items-center gap-1.5">
+                        <span>${q.done ? '✅' : '⬜'}</span>
+                        <span>${q.title}</span>
+                    </div>
+                    <div class="text-xs text-slate-400 mt-0.5">${q.desc}</div>
+                </div>
+                <span class="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full ${
+                    q.done ? 'bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-300'
+                }">${q.done ? 'Complete' : 'Active'}</span>
+            `;
+            container.appendChild(row);
+        });
+        document.getElementById('stat-knocked').textContent = gameState.knockedCount;
+        document.getElementById('stat-hunted').textContent = gameState.huntedCount;
+    }
+
+    // ==========================================
+    // 9. MINIMAP RENDERER & HUD UPDATER
+    // ==========================================
+    const minimapCanvas = document.getElementById('minimap-canvas');
+    const mCtx = minimapCanvas.getContext('2d');
+
+    function drawMinimap() {
+        const w = minimapCanvas.width;
+        const h = minimapCanvas.height;
+        mCtx.clearRect(0, 0, w, h);
+
+        // Background green
+        mCtx.fillStyle = '#14532d';
+        mCtx.fillRect(0, 0, w, h);
+
+        const toMapX = (wx) => w / 2 + wx * 2.2;
+        const toMapY = (wz) => h / 2 + wz * 2.2;
+
+        // Street
+        mCtx.fillStyle = '#334155';
+        mCtx.fillRect(0, toMapY(3.5), w, 16);
+
+        // Main House footprint (-18 to -2 in X and Z)
+        mCtx.fillStyle = '#78350f';
+        mCtx.fillRect(toMapX(-18), toMapY(-18), 16 * 2.2, 16 * 2.2);
+
+        // Garden Shed
+        mCtx.fillStyle = '#991b1b';
+        mCtx.fillRect(toMapX(8.5), toMapY(-14.2), 5 * 2.2, 4.5 * 2.2);
+
+        // Park Pond
+        mCtx.fillStyle = '#0284c7';
+        mCtx.beginPath();
+        mCtx.arc(toMapX(-10), toMapY(22), 11, 0, Math.PI * 2);
+        mCtx.fill();
+
+        // Prey dots (Yellow)
+        mCtx.fillStyle = '#fde047';
+        preyList.forEach(p => {
+            if (!p.caught) {
+                mCtx.fillRect(toMapX(p.mesh.position.x) - 1.5, toMapY(p.mesh.position.z) - 1.5, 3, 3);
+            }
+        });
+
+        // Human Owner (Blue dot)
+        mCtx.fillStyle = '#38bdf8';
+        mCtx.beginPath();
+        mCtx.arc(toMapX(humanNPC.group.position.x), toMapY(humanNPC.group.position.z), 3.5, 0, Math.PI * 2);
+        mCtx.fill();
+
+        // Luna Cat (Pink dot)
+        mCtx.fillStyle = '#f43f5e';
+        mCtx.beginPath();
+        mCtx.arc(toMapX(lunaCat.root.position.x), toMapY(lunaCat.root.position.z), 3.5, 0, Math.PI * 2);
+        mCtx.fill();
+
+        // Dog Buster (Red dot)
+        mCtx.fillStyle = '#ef4444';
+        mCtx.beginPath();
+        mCtx.arc(toMapX(dogGroup.position.x), toMapY(dogGroup.position.z), 3.5, 0, Math.PI * 2);
+        mCtx.fill();
+
+        // Player Cat (Amber Arrow)
+        const px = toMapX(playerCat.root.position.x);
+        const py = toMapY(playerCat.root.position.z);
+        mCtx.save();
+        mCtx.translate(px, py);
+        mCtx.rotate(-playerCat.root.rotation.y);
+        mCtx.fillStyle = '#f59e0b';
+        mCtx.beginPath();
+        mCtx.moveTo(0, -5);
+        mCtx.lineTo(4, 4);
+        mCtx.lineTo(-4, 4);
+        mCtx.closePath();
+        mCtx.fill();
+        mCtx.restore();
+    }
+
+    function updateHUD(dt) {
+        // Gradual Needs Decay & Sleep Recovery
+        if (gameState.isSleeping) {
+            gameState.needs.energy = Math.min(100, gameState.needs.energy + dt * 6.5);
+        } else {
+            gameState.needs.energy = Math.max(5, gameState.needs.energy - dt * 0.25);
+        }
+        gameState.needs.hunger = Math.max(5, gameState.needs.hunger - dt * 0.28);
+        gameState.needs.thirst = Math.max(5, gameState.needs.thirst - dt * 0.32);
+        gameState.needs.hygiene = Math.max(5, gameState.needs.hygiene - (gameState.weather === 'Rain' ? dt * 0.6 : dt * 0.15));
+
+        const updateBar = (key, val) => {
+            const pct = Math.round(val) + '%';
+            document.getElementById(`val-${key}`).textContent = pct;
+            document.getElementById(`bar-${key}`).style.width = pct;
+        };
+        updateBar('hunger', gameState.needs.hunger);
+        updateBar('thirst', gameState.needs.thirst);
+        updateBar('energy', gameState.needs.energy);
+        updateBar('hygiene', gameState.needs.hygiene);
+        updateBar('happiness', gameState.needs.happiness);
+        updateBar('human-rep', gameState.humanRep);
+        updateBar('cat-bond', gameState.catBond);
+
+        // Advance Clock (1 real second = 3 game minutes)
+        gameState.timeMinutes = (gameState.timeMinutes + dt * 3.0) % 1440;
+        const hrs24 = Math.floor(gameState.timeMinutes / 60);
+        const mins = Math.floor(gameState.timeMinutes % 60);
+        const ampm = hrs24 >= 12 ? 'PM' : 'AM';
+        const hrs12 = hrs24 % 12 === 0 ? 12 : hrs24 % 12;
+        document.getElementById('clock-display').textContent =
+            `${String(hrs12).padStart(2, '0')}:${String(mins).padStart(2, '0')} ${ampm}`;
+
+        // Location Zone determination
+        const cx = playerCat.root.position.x;
+        const cz = playerCat.root.position.z;
+        let zoneName = 'Backyard Garden';
+        if (cx >= -18 && cx <= -2 && cz >= -18 && cz <= -2) {
+            if (cz < -11 && cx < -10) zoneName = 'Bedroom';
+            else if (cz < -11 && cx >= -10) zoneName = 'Kitchen';
+            else zoneName = 'Living Room';
+        } else if (cz > 3 && cz < 11) {
+            zoneName = 'Neighborhood Street';
+        } else if (cz >= 11) {
+            zoneName = 'Sunny Park & Pond';
+        }
+        if (currentPlatformLabel && currentPlatformLabel !== 'Ground') {
+            zoneName = currentPlatformLabel;
+        }
+        document.getElementById('zone-display').textContent = zoneName;
+    }
+
+    // ==========================================
+    // 10. MAIN GAME LOOP (ANIMATION, AI & PHYSICS)
+    // ==========================================
+    let lastTime = performance.now();
+
+    function animate(now) {
+        requestAnimationFrame(animate);
+        const dt = Math.min((now - lastTime) / 1000, 0.1);
+        lastTime = now;
+
+        const catPos = playerCat.root.position;
+
+        // 1. Update Day/Night Lighting & Sun Arc
+        const dayFraction = gameState.timeMinutes / 1440; // 0 to 1
+        const sunAngle = (dayFraction - 0.25) * Math.PI * 2;
+        const sunHeight = Math.sin(sunAngle);
+        sunOrb.position.set(Math.cos(sunAngle) * 65, sunHeight * 55, -20);
+        sunLight.position.set(Math.cos(sunAngle) * 40, Math.max(6, sunHeight * 45), 18);
+
+        const daylight = Math.max(0.12, Math.min(1.0, (sunHeight + 0.2) * 1.1));
+        sunLight.intensity = gameState.weather === 'Sunny' ? daylight * 1.15 : daylight * 0.45;
+        ambientLight.intensity = 0.25 + daylight * 0.38;
+
+        // Sky & Fog Color interpolation
+        if (gameState.weather === 'Fog') {
+            scene.background.setHex(0x94a3b8);
+            scene.fog.color.setHex(0x94a3b8);
+            scene.fog.density = 0.028;
+        } else if (gameState.weather === 'Rain') {
+            scene.background.setHex(0x475569);
+            scene.fog.color.setHex(0x475569);
+            scene.fog.density = 0.014;
+        } else {
+            const skyColor = new THREE.Color().lerpColors(
+                new THREE.Color(0x0f172a),
+                new THREE.Color(0x7dd3fc),
+                daylight
+            );
+            scene.background.copy(skyColor);
+            scene.fog.color.copy(skyColor);
+            scene.fog.density = 0.005;
+        }
+
+        // Toggle indoor warm sunbeam visibility
+        const sunBeamZone = interactiveZones.find(z => z.type === 'sunbeam');
+        if (sunBeamZone && sunBeamZone.mesh) {
+            sunBeamZone.mesh.visible = (sunHeight > 0.1 && gameState.weather === 'Sunny');
+        }
+
+        // Rain Particle animation
+        if (rainSystem.visible) {
+            const posArr = rainGeo.attributes.position.array;
+            for (let i = 1; i < posArr.length; i += 3) {
+                posArr[i] -= 18 * dt;
+                if (posArr[i] < 0) posArr[i] = 24;
+            }
+            rainGeo.attributes.position.needsUpdate = true;
+            rainSystem.position.set(catPos.x, 0, catPos.z);
+        }
+
+        // 2. Player Movement & Platform Physics
+        if (gameState.isBeingCarried) {
+            gameState.carriedTimer -= dt;
+            catPos.set(
+                humanNPC.group.position.x + 0.35,
+                humanNPC.group.position.y + 1.15,
+                humanNPC.group.position.z + 0.25
+            );
+            if (gameState.carriedTimer <= 0) {
+                gameState.isBeingCarried = false;
+                catPos.y = 0.2;
+                showToast('Your human gently set you back down.', '🧑');
+            }
+        } else if (!gameState.isInBox) {
+            let moveForward = 0;
+            let moveRight = 0;
+            if (keys['KeyW'] || keys['ArrowUp'] || touchMove.forward) moveForward += 1;
+            if (keys['KeyS'] || keys['ArrowDown'] || touchMove.backward) moveForward -= 1;
+            if (keys['KeyD'] || keys['ArrowRight'] || touchMove.right) moveRight += 1;
+            if (keys['KeyA'] || keys['ArrowLeft'] || touchMove.left) moveRight -= 1;
+
+            const isMoving = (moveForward !== 0 || moveRight !== 0);
+            if (isMoving && gameState.isSleeping) {
+                gameState.isSleeping = false;
+                document.getElementById('act-sleep').classList.remove('active-state');
+            }
+
+            const isSprinting = keys['ShiftLeft'] || keys['ShiftRight'];
+            let baseSpeed = gameState.isStalking ? 2.1 : (isSprinting ? 7.6 : 4.6);
+            if (gameState.stage === 'kitten') baseSpeed *= 0.88;
+
+            if (isMoving) {
+                const inputAngle = Math.atan2(moveRight, moveForward);
+                const targetAngle = camYaw + inputAngle + Math.PI;
+
+                // Smooth yaw turn
+                let diff = targetAngle - playerCat.root.rotation.y;
+                while (diff > Math.PI) diff -= Math.PI * 2;
+                while (diff < -Math.PI) diff += Math.PI * 2;
+                playerCat.root.rotation.y += diff * Math.min(1, dt * 12);
+
+                const nextX = catPos.x + Math.sin(targetAngle) * baseSpeed * dt;
+                const nextZ = catPos.z + Math.cos(targetAngle) * baseSpeed * dt;
+
+                // Check Wall Colliders
+                let blockedX = false;
+                let blockedZ = false;
+                for (const w of wallColliders) {
+                    if (catPos.y < w.maxY) {
+                        if (nextX > w.minX && nextX < w.maxX && catPos.z > w.minZ && catPos.z < w.maxZ) {
+                            blockedX = true;
+                        }
+                        if (catPos.x > w.minX && catPos.x < w.maxX && nextZ > w.minZ && nextZ < w.maxZ) {
+                            blockedZ = true;
+                        }
+                    }
+                }
+                if (!blockedX) catPos.x = Math.max(-55, Math.min(55, nextX));
+                if (!blockedZ) catPos.z = Math.max(-55, Math.min(55, nextZ));
+
+                walkCycle += dt * (isSprinting ? 18 : 11);
+            }
+
+            // Vertical Gravity & Elevated Platform Landing (Sofa, Bed, Counter, Fence, Shed Roof)
+            let supportY = (catPos.x >= -18 && catPos.x <= -2 && catPos.z >= -18 && catPos.z <= -2) ? 0.12 : 0.0;
+            currentPlatformLabel = 'Ground';
+
+            for (const p of walkablePlatforms) {
+                if (catPos.x >= p.minX && catPos.x <= p.maxX && catPos.z >= p.minZ && catPos.z <= p.maxZ) {
+                    if (catPos.y >= p.topY - 0.35 && p.topY > supportY) {
+                        supportY = p.topY;
+                        currentPlatformLabel = p.label;
+                    }
+                }
+            }
+
+            playerVelY -= 19.5 * dt;
+            catPos.y += playerVelY * dt;
+
+            if (catPos.y <= supportY) {
+                catPos.y = supportY;
+                playerVelY = 0;
+                isGrounded = true;
+            } else {
+                isGrounded = false;
+            }
+        }
+
+        // 3. Articulated Cat Limb & Tail Animations
+        const { bodyGroup, headGroup, tailGroup, legs } = playerCat;
+        const movingNow = (keys['KeyW'] || keys['KeyS'] || keys['KeyA'] || keys['KeyD'] ||
+            keys['ArrowUp'] || keys['ArrowDown'] || keys['ArrowLeft'] || keys['ArrowRight'] ||
+            touchMove.forward || touchMove.backward || touchMove.left || touchMove.right);
+
+        if (gameState.isSleeping) {
+            bodyGroup.position.y = 0.22;
+            bodyGroup.rotation.z = 0.35;
+            headGroup.rotation.x = 0.3;
+        } else if (gameState.isStalking) {
+            bodyGroup.position.y = 0.27;
+            bodyGroup.rotation.z = 0;
+            headGroup.rotation.x = -0.15;
+        } else {
+            bodyGroup.position.y = 0.42;
+            bodyGroup.rotation.z = 0;
+            headGroup.rotation.x = gameState.isGrooming ? Math.sin(now * 0.015) * 0.45 : 0;
+        }
+
+        if (movingNow && !gameState.isSleeping) {
+            const amp = 0.55;
+            legs.legFL.rotation.x = Math.sin(walkCycle) * amp;
+            legs.legBR.rotation.x = Math.sin(walkCycle) * amp;
+            legs.legFR.rotation.x = -Math.sin(walkCycle) * amp;
+            legs.legBL.rotation.x = -Math.sin(walkCycle) * amp;
+        } else {
+            legs.legFL.rotation.x = 0;
+            legs.legFR.rotation.x = 0;
+            legs.legBL.rotation.x = 0;
+            legs.legBR.rotation.x = 0;
+        }
+
+        // Paw Swipe Animation
+        if (swipeAnimTime > 0) {
+            swipeAnimTime -= dt;
+            legs.legFR.rotation.x = -1.35;
+            legs.legFR.rotation.z = -0.35;
+        } else {
+            legs.legFR.rotation.z = 0;
+        }
+
+        // Tail Sway
+        tailGroup.rotation.z = Math.sin(now * 0.004) * 0.32;
+
+        // 4. Knockable Props Physics Simulation
+        for (const obj of knockableObjects) {
+            // Automatic bump check if cat walks right into the object on a table
+            if (catPos.distanceTo(obj.mesh.position) < 0.42 && Math.abs(obj.vx) < 0.1) {
+                obj.vx = (obj.mesh.position.x - catPos.x) * 5.5;
+                obj.vz = (obj.mesh.position.z - catPos.z) * 5.5;
+                obj.vy = 1.4;
+            }
+
+            if (Math.abs(obj.vx) > 0.01 || Math.abs(obj.vz) > 0.01 || obj.mesh.position.y > 0.12 + obj.h / 2) {
+                obj.mesh.position.x += obj.vx * dt;
+                obj.mesh.position.z += obj.vz * dt;
+
+                // Determine if still above a furniture surface
+                let tableTop = 0.12;
+                for (const p of walkablePlatforms) {
+                    if (obj.mesh.position.x >= p.minX && obj.mesh.position.x <= p.maxX &&
+                        obj.mesh.position.z >= p.minZ && obj.mesh.position.z <= p.maxZ) {
+                        if (obj.mesh.position.y >= p.topY && p.topY > tableTop) {
+                            tableTop = p.topY;
+                        }
+                    }
+                }
+
+                const floorLevel = tableTop + obj.h / 2;
+                if (obj.mesh.position.y > floorLevel || obj.vy > 0) {
+                    obj.vy -= 16.0 * dt;
+                    obj.mesh.position.y += obj.vy * dt;
+                    obj.mesh.rotation.x += obj.vz * dt * 2;
+                    obj.mesh.rotation.z -= obj.vx * dt * 2;
+
+                    if (obj.mesh.position.y <= floorLevel) {
+                        obj.mesh.position.y = floorLevel;
+                        if (obj.vy < -2.0 && tableTop <= 0.15) {
+                            sound.playGlassClatter(obj.type === 'glass');
+                            if (!obj.knockedOff) {
+                                obj.knockedOff = true;
+                                gameState.knockedCount++;
+                                if (gameState.knockedCount >= 3) completeQuest('knock3');
+                            }
+                        }
+                        obj.vy = 0;
+                    }
+                }
+                obj.vx *= 0.92;
+                obj.vz *= 0.92;
+            }
+        }
+
+        // 5. Human Owner NPC AI State Machine
+        const hr = Math.floor(gameState.timeMinutes / 60);
+        if (hr >= 22 || hr < 6) {
+            if (humanNPC.state !== 'Awoken by 3AM Meows!') {
+                humanNPC.state = 'Sleeping in Bed';
+                humanNPC.group.position.lerp(new THREE.Vector3(-15.2, 0.95, -15.0), dt * 2);
+                humanNPC.group.rotation.x = -Math.PI / 2;
+            } else {
+                humanNPC.group.rotation.x = 0;
+                humanNPC.group.position.lerp(new THREE.Vector3(-13.2, 0.12, -14.5), dt * 2);
+            }
+        } else {
+            humanNPC.group.rotation.x = 0;
+            humanNPC.state = 'Working at Desk';
+            humanNPC.group.position.lerp(new THREE.Vector3(-14.8, 0.12, -9.0), dt * 2);
+            humanNPC.group.rotation.y = -Math.PI / 2;
+        }
+        document.getElementById('human-state-label').textContent = humanNPC.state;
+
+        // Check if Cat is Sitting on the Laptop Keyboard while Human works!
+        const kbZone = interactiveZones.find(z => z.type === 'keyboard');
+        if (kbZone && Math.hypot(catPos.x - kbZone.x, catPos.z - kbZone.z) < 0.7 && catPos.y > 0.95) {
+            completeQuest('keyboard');
+        }
+
+        // 6. Friendly Cat Luna AI, Patrolling Dog Buster AI & Follower Kittens
+        lunaAngle += dt * 0.45;
+        lunaCat.root.position.set(6.0 + Math.cos(lunaAngle) * 2.2, 0, -7.5 + Math.sin(lunaAngle) * 2.2);
+        lunaCat.root.rotation.y = -lunaAngle;
+
+        if (dogScaredTimer > 0) {
+            dogScaredTimer -= dt;
+            dogGroup.position.x += dt * 7.5;
+            dogGroup.rotation.y = Math.PI / 2;
+        } else {
+            dogPatrolT += dt * 0.5;
+            dogGroup.position.set(Math.sin(dogPatrolT) * 14, 0, 5.5);
+            dogGroup.rotation.y = Math.cos(dogPatrolT) >= 0 ? Math.PI / 2 : -Math.PI / 2;
+        }
+
+        // Follower Kittens AI
+        kittens.forEach((kit, idx) => {
+            const offsetAngle = playerCat.root.rotation.y + Math.PI + (idx - 0.5) * 0.7;
+            const targetX = catPos.x + Math.sin(offsetAngle) * (1.1 + idx * 0.4);
+            const targetZ = catPos.z + Math.cos(offsetAngle) * (1.1 + idx * 0.4);
+            kit.root.position.x += (targetX - kit.root.position.x) * dt * 3.5;
+            kit.root.position.z += (targetZ - kit.root.position.z) * dt * 3.5;
+            kit.root.position.y = catPos.y;
+            kit.root.rotation.y = Math.atan2(catPos.x - kit.root.position.x, catPos.z - kit.root.position.z);
+        });
+
+        // 7. Huntable Prey AI (Flees if player runs near without stalking!)
+        preyList.forEach(p => {
+            if (p.caught) return;
+            const distToCat = p.mesh.position.distanceTo(catPos);
+
+            // If cat approaches closer than 4.2m and is NOT stalking, prey flees!
+            if (distToCat < 4.2 && !gameState.isStalking) {
+                p.dir = Math.atan2(p.mesh.position.x - catPos.x, p.mesh.position.z - catPos.z);
+                p.mesh.position.x += Math.sin(p.dir) * p.speed * 1.9 * dt;
+                p.mesh.position.z += Math.cos(p.dir) * p.speed * 1.9 * dt;
+            } else {
+                p.changeTimer -= dt;
+                if (p.changeTimer <= 0) {
+                    p.dir = Math.random() * Math.PI * 2;
+                    p.changeTimer = 1.5 + Math.random() * 2.5;
+                }
+                p.mesh.position.x += Math.sin(p.dir) * p.speed * 0.5 * dt;
+                p.mesh.position.z += Math.cos(p.dir) * p.speed * 0.5 * dt;
+            }
+            p.mesh.rotation.y = p.dir;
+            if (p.kind === 'butterfly') {
+                p.mesh.position.y = p.baseY + Math.sin(now * 0.01) * 0.25;
+            }
+        });
+
+        // 8. Context Prompt Detection
+        let promptMsg = '';
+        for (const p of preyList) {
+            if (!p.caught && catPos.distanceTo(p.mesh.position) < 2.3) {
+                promptMsg = `Press [E] / Swipe to Pounce on ${p.name}!`;
+                break;
+            }
+        }
+        if (!promptMsg) {
+            for (const obj of knockableObjects) {
+                if (catPos.distanceTo(obj.mesh.position) < 1.65) {
+                    promptMsg = `Press [E] to Knock ${obj.name} with Paw`;
+                    break;
+                }
+            }
+        }
+        if (!promptMsg) {
+            for (const z of interactiveZones) {
+                if (Math.hypot(catPos.x - z.x, catPos.z - z.z) < z.radius) {
+                    promptMsg = z.prompt;
+                    break;
+                }
+            }
+        }
+        if (!promptMsg && catPos.distanceTo(lunaCat.root.position) < 2.8) {
+            promptMsg = 'Friendly Cat Luna — Press [R] to Purr & Bond!';
+        }
+        if (!promptMsg && catPos.distanceTo(humanNPC.group.position) < 3.0) {
+            promptMsg = 'Human Owner — Press [R] to Rub Legs or [M] to Meow';
+        }
+
+        const promptEl = document.getElementById('context-prompt');
+        if (promptMsg) {
+            promptEl.textContent = promptMsg;
+            promptEl.classList.remove('hidden');
+        } else {
+            promptEl.classList.add('hidden');
+        }
+
+        // 9. Update Camera (Third-Person Orbit or First-Person Cat POV)
+        if (gameState.cameraMode === 'TPS') {
+            const dist = 4.2;
+            const targetCamX = catPos.x + Math.sin(camYaw) * Math.cos(camPitch) * dist;
+            const targetCamY = catPos.y + Math.sin(camPitch) * dist + 0.65;
+            const targetCamZ = catPos.z + Math.cos(camYaw) * Math.cos(camPitch) * dist;
+            camera.position.lerp(new THREE.Vector3(targetCamX, Math.max(0.35, targetCamY), targetCamZ), 0.25);
+            camera.lookAt(catPos.x, catPos.y + 0.5, catPos.z);
+        } else {
+            const headWorld = new THREE.Vector3(0, 0.65, 0.35).applyMatrix4(playerCat.root.matrixWorld);
+            camera.position.copy(headWorld);
+            const lookDir = new THREE.Vector3(
+                Math.sin(playerCat.root.rotation.y) * 5,
+                -Math.sin(camPitch - 0.35) * 3,
+                Math.cos(playerCat.root.rotation.y) * 5
+            );
+            camera.lookAt(headWorld.clone().add(lookDir));
+        }
+
+        updateHUD(dt);
+        drawMinimap();
+        renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = function () {
+        showToast('Welcome to PAW LIFE! Use WASD to explore, Space to jump onto furniture, and E to swipe objects.', '🐾');
+        animate(performance.now());
+    };
+    </script>
+</body>
+</html>

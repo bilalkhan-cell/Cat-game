@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>PAW LIFE</title>
+<meta name="claude:search" content="PAW LIFE is a 3D open-world cat simulator you play in the browser. Explore a garden, house and forest, hunt mice and birds, knock cups off tables, manage hunger and sleep, and charm your human. Keyboard, mouse and touch controls. Similar to Stray or Little Kitty Big City.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#111;font:13px system-ui,sans-serif;color:#fff;touch-action:none}
+canvas{display:block}
+#hud{position:fixed;inset:0;pointer-events:none;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+.box{background:rgba(0,0,0,.45);border-radius:10px;padding:6px 8px;position:absolute}
+#bars{left:8px;top:8px;width:140px}.bar{margin:3px 0;font-size:10px}.bar i{display:block;height:6px;border-radius:3px;margin-top:1px}
+#info{right:8px;top:8px;text-align:right;line-height:1.5}
+#quests{right:8px;top:90px;font-size:11px;max-width:150px}
+#map{position:absolute;left:8px;top:180px;border-radius:10px;background:rgba(0,0,0,.45)}
+#prompt{left:50%;transform:translateX(-50%);bottom:64px;font-size:14px;white-space:nowrap}
+#toasts{position:absolute;left:50%;transform:translateX(-50%);top:10px;text-align:center}
+#toasts div{background:rgba(0,0,0,.6);margin:4px;padding:5px 10px;border-radius:8px}
+#btns{position:absolute;bottom:8px;left:0;right:0;display:flex;gap:4px;justify-content:center;flex-wrap:wrap;pointer-events:auto;padding:0 4px}
+button{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.3);border-radius:8px;padding:7px 9px;font-size:12px}
+button.on{background:#e8963a}
+#touch{display:none;pointer-events:auto}
+@media(pointer:coarse){#touch{display:block}}
+#joy,#knob{pointer-events:none}#joy{position:absolute;left:20px;bottom:90px;width:110px;height:110px;border-radius:50%;background:rgba(255,255,255,.12)}
+#knob{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.4)}
+#tb{position:absolute;right:12px;bottom:90px;display:flex;flex-direction:column;gap:6px}
+#tb button{width:64px;padding:12px 0}
+#intro{position:fixed;inset:0;background:rgba(10,15,30,.92);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:9}
+#intro h1{font-size:44px;margin:0 0 6px}#intro p{max-width:420px;line-height:1.5;color:#ccd}
+#intro button{font-size:18px;padding:12px 30px;background:#e8963a}
+</style></head><body>
+<div id="intro"><h1>🐾 PAW LIFE</h1><p>Live a cat's life. Eat, drink, nap, hunt mice and birds, knock cups off the table, and keep your human wrapped around your paw. Beware the neighbour's dog.</p>
+<p><b>WASD</b> move · <b>Shift</b> run · <b>C</b> sneak · <b>Space</b> jump · <b>E</b> act/pounce · <b>M</b> meow · <b>P</b> purr · <b>Z</b> sleep · <b>F</b> groom · drag mouse to look</p><button id="go">Start</button></div>
+<div id="hud">
+<div id="bars" class="box"></div><div id="info" class="box"></div><div id="quests" class="box"></div>
+<canvas id="map" width="110" height="110"></canvas>
+<div id="toasts"></div><div id="prompt" class="box"></div>
+<div id="btns">
+<button id="bMeow">Meow</button><button id="bPurr">Purr</button><button id="bSleep">Sleep</button><button id="bGroom">Groom</button>
+<button id="bSneak">Sneak</button><button id="bRun">Run</button><button id="bCam">1st person</button><button id="bCoat">Coat</button><button id="bSave">Save</button><button id="bLoad">Load</button>
+<label class="box" style="position:static;display:flex;gap:4px;align-items:center;pointer-events:auto">Look<input id="sens" type="range" min=".3" max="2.5" step=".1" value="1" style="width:60px"></label></div>
+<div id="touch"><div id="joy"><div id="knob"></div></div><div id="tb"><button id="tJump">Jump</button><button id="tAct">Act</button></div></div>
+</div>
+<script src="three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),R=Math.random,PI=Math.PI,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(65,1,.1,250);
+const ren=new THREE.WebGLRenderer({antialias:true});ren.shadowMap.enabled=true;document.body.prepend(ren.domElement);
+function rs(){ren.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener('resize',rs);rs();
+const hemi=new THREE.HemisphereLight(0xffffff,0x446644,.6),sun=new THREE.DirectionalLight(0xfff2cc,1),lamp=new THREE.PointLight(0xffcc88,0,14);
+sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);const sc=sun.shadow.camera;sc.left=sc.bottom=-28;sc.right=sc.top=28;sc.far=140;
+lamp.position.set(0,2.6,0);scene.add(hemi,sun,sun.target,lamp);
+const W=[];
+function box(w,h,d,col,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshLambertMaterial({color:col}));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;scene.add(m);return m}
+function solid(w,h,d,col,x,z,top){const m=box(w,h,d,col,x,h/2,z);W.push({x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,top:top||h});return m}
+function floorAt(x,z,y,sl){let g=0;for(const w of W)if(x>w.x0&&x<w.x1&&z>w.z0&&z<w.z1&&y>=w.top-sl&&w.top>g)g=w.top;return g}
+// ground, road
+const gnd=box(260,.2,260,0x3a6e30,0,-.1,0);box(260,.02,7,0x444448,0,.01,26);box(8,.03,.4,0xdddd88,0,.03,26);
+// house
+const wc=0xe8dcc8;solid(12.6,3,.3,wc,0,-5,3);solid(.3,3,10,wc,-6,0,3);solid(.3,3,10,wc,6,0,3);solid(4.8,3,.3,wc,-3.6,5,3);solid(4.8,3,.3,wc,3.6,5,3);
+box(12,.04,10,0xb08850,0,.02,0);const roof=box(13,.3,11,0x8a4a3a,0,3.15,0);
+// furniture
+const table=solid(2,.8,1.2,0x7a5230,-2.5,-2.5);const bedM=solid(2.4,.5,3,0x4a6a9a,4,-3.3);box(1,.15,.6,0xffffff,4,.58,-4.3);
+const sofa=solid(3,.6,1,0xa04040,0,-4.2);const desk=solid(2,.75,1,0x5a4a3a,-5,-.2);const laptop=box(.5,.03,.35,0x222222,-5,.78,-.2);
+const FOOD=new THREE.Vector3(-4.5,0,3.6),WATER=new THREE.Vector3(-3.0,0,3.8),fb=box(.4,.1,.4,0xcc4444,FOOD.x,.05,FOOD.z),wb=box(.4,.1,.4,0x4488cc,WATER.x,.05,WATER.z);
+let foodFull=true;
+const cups=[[-2.9,-2.5],[-2.5,-2.8],[-2.1,-2.3]].map(([x,z])=>{const m=box(.16,.16,.16,0xf0f0f0,x,.88,z);return{m,v:new THREE.Vector3(),rest:true}});
+const ball=box(.36,.36,.36,0xe04080,2,.18,2.5);const bv=new THREE.Vector3();
+// garden + neighbourhood
+function fence(x,z,w,d){solid(w,1.1,d,0xb89060,x,z)}
+fence(-8,14,12,.15);fence(8,14,12,.15);fence(-14,8,.15,12);fence(14,8,.15,12);fence(0,-14,28,.15);
+solid(14,6,10,0xc8a090,-28,-2);solid(10,5,8,0x90a0c8,25,38);solid(10,4,8,0xc8c890,-12,40);
+const HIDE=new THREE.Vector3(9,0,11);const hb=box(1,.7,1,0xb08040,9,.35,11);hb.material.transparent=true;hb.material.opacity=.45;
+function tree(x,z){box(.5,2,.5,0x6a4a2a,x,1,z);const c=new THREE.Mesh(new THREE.ConeGeometry(1.8,4.5,7),new THREE.MeshLambertMaterial({color:0x2f6a30}));c.position.set(x,4.2,z);c.castShadow=true;scene.add(c);W.push({x0:x-.25,x1:x+.25,z0:z-.25,z1:z+.25,top:99})}
+for(let i=0;i<70;i++){let x=34+R()*40,z=-60+R()*100;tree(x,z)}for(let i=0;i<12;i++)tree(-60+R()*50,-60+R()*30);
+// cat
+const coats=[0xd9822b,0x2a2a2a,0xeeeeee,0x8a8f98,0xc9a27a];let coat=0;
+const mC=new THREE.MeshLambertMaterial({color:coats[0]}),eyeM=new THREE.MeshBasicMaterial({color:0x66ee66});
+function part(g,w,h,d,mat,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=true;g.add(m);return m}
+const G=new THREE.Group();scene.add(G);part(G,.42,.34,.9,mC,0,.5,0);
+const head=new THREE.Group();head.position.set(0,.68,.5);G.add(head);part(head,.34,.28,.3,mC,0,0,0);part(head,.08,.12,.06,mC,-.11,.2,0);part(head,.08,.12,.06,mC,.11,.2,0);part(head,.06,.05,.02,eyeM,-.08,.04,.16);part(head,.06,.05,.02,eyeM,.08,.04,.16);
+const tail=new THREE.Group();tail.position.set(0,.6,-.45);tail.rotation.x=.7;G.add(tail);part(tail,.07,.07,.7,mC,0,0,-.35);
+const legs=[[-.14,.35],[.14,.35],[-.14,-.35],[.14,-.35]].map(([x,z])=>{const g=new THREE.Group();g.position.set(x,.34,z);G.add(g);part(g,.1,.34,.1,mC,0,-.17,0);return g});
+// human
+const H=new THREE.Group();scene.add(H);const shirt=new THREE.MeshLambertMaterial({color:0x3a7a5a}),skin=new THREE.MeshLambertMaterial({color:0xe0b090}),jeans=new THREE.MeshLambertMaterial({color:0x33405a});
+part(H,.55,.7,.3,shirt,0,1.15,0);part(H,.28,.28,.28,skin,0,1.68,0);const hl=[-.13,.13].map(x=>{const g=new THREE.Group();g.position.set(x,.8,0);H.add(g);part(g,.2,.8,.22,jeans,0,-.4,0);return g});
+const human={p:new THREE.Vector3(4,0,-1),sleep:false,extra:0,wp:0,wait:3,feed:0,tk:0};
+// dog
+const D=new THREE.Group();scene.add(D);const dm=new THREE.MeshLambertMaterial({color:0x6a4a2a});part(D,.5,.55,1.1,dm,0,.6,0);part(D,.4,.4,.4,dm,0,.95,.65);part(D,.4,.1,.1,dm,0,.4,-.65);
+const dog={p:new THREE.Vector3(-24,0,14),cd:0,bark:0},DHOME=new THREE.Vector3(-24,0,14);
+// prey
+const mice=[],birds=[];
+function rpos(){let x,z;do{x=(R()-.5)*100;z=(R()-.5)*100}while((Math.abs(x)<10&&Math.abs(z)<9)||x>30);return[x,z]}
+function mkMouse(){const m=new THREE.Group();part(m,.14,.1,.24,new THREE.MeshLambertMaterial({color:0x888888}),0,.06,0);part(m,.02,.02,.2,new THREE.MeshLambertMaterial({color:0xddaaaa}),0,.04,-.2);scene.add(m);const[x,z]=rpos();return{m,p:new THREE.Vector3(x,0,z),vx:0,vz:0,t:0}}
+function mkBird(){const m=new THREE.Group();part(m,.2,.15,.3,new THREE.MeshLambertMaterial({color:0x7a5a3a}),0,.12,0);const w1=part(m,.3,.02,.15,new THREE.MeshLambertMaterial({color:0x5a4028}),-.2,.2,0),w2=part(m,.3,.02,.15,w1.material,.2,.2,0);scene.add(m);const[x,z]=rpos();return{m,w1,w2,p:new THREE.Vector3(x,0,z),fly:0,t:0}}
+for(let i=0;i<10;i++)mice.push(mkMouse());for(let i=0;i<6;i++)birds.push(mkBird());
+// rain
+const rg=new THREE.BufferGeometry(),rp=new Float32Array(900);for(let i=0;i<300;i++){rp[i*3]=(R()-.5)*40;rp[i*3+1]=R()*20;rp[i*3+2]=(R()-.5)*40}
+rg.setAttribute('position',new THREE.BufferAttribute(rp,3));const rain=new THREE.Points(rg,new THREE.PointsMaterial({color:0x9ab,size:.08}));rain.frustumCulled=false;rain.visible=false;scene.add(rain);
+// state
+const S={hunger:80,thirst:80,energy:90,fun:60,clean:80,social:60,health:100};
+const N=[['hunger','Food','#e8963a'],['thirst','Water','#4aa3e8'],['energy','Energy','#e8d84a'],['fun','Fun','#e86ab0'],['clean','Clean','#6ae8c0'],['social','Social','#b48ae8'],['health','Health','#e85a5a']];
+const cat={p:new THREE.Vector3(0,0,9),vy:0,h:PI,sleep:false,pounce:0,pd:new THREE.Vector3(),phase:0,groom:0,ground:true,skill:0,inv:0,sunT:0,hidden:false};
+const Q={hunt:0,knock:0,wake:0,sun:0,done:{}};let T=8,days=1,bond=30,raining=false,rainT=60,yaw=PI,pitch=.35,sens=1,onDesk=false;
+const keys={},tog={sneak:false,run:false,fp:false},joy={x:0,y:0};
+// audio
+let AC;function au(){if(!AC)AC=new(window.AudioContext||window.webkitAudioContext)();if(AC.state=='suspended')AC.resume();return AC}
+function tone(f0,f1,d,ty,v){try{const a=au(),o=a.createOscillator(),g=a.createGain(),t=a.currentTime;o.type=ty;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(f1,t+d);g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.connect(g);g.connect(a.destination);o.start();o.stop(t+d)}catch(e){}}
+function noise(d,v,f){try{const a=au(),n=a.sampleRate*d,b=a.createBuffer(1,n,a.sampleRate),c=b.getChannelData(0);for(let i=0;i<n;i++)c[i]=(R()*2-1)*(1-i/n);const s=a.createBufferSource(),fl=a.createBiquadFilter(),g=a.createGain();fl.type='bandpass';fl.frequency.value=f;g.gain.value=v;s.buffer=b;s.connect(fl);fl.connect(g);g.connect(a.destination);s.start()}catch(e){}}
+const sMeow=()=>{tone(550,950,.18,'triangle',.25);setTimeout(()=>tone(950,480,.4,'triangle',.22),170)},sHiss=()=>noise(.7,.5,6000),sCrash=()=>{noise(.35,.9,1200);tone(800,200,.2,'square',.08)},sChirp=()=>{tone(2600,3600,.07,'sine',.06);setTimeout(()=>tone(3200,2800,.06,'sine',.05),90)},sPurr=()=>{try{const a=au(),o=a.createOscillator(),f=a.createBiquadFilter(),g=a.createGain(),t=a.currentTime;o.type='sawtooth';o.frequency.value=26;f.type='lowpass';f.frequency.value=180;g.gain.setValueAtTime(.5,t);g.gain.linearRampToValueAtTime(0,t+2.2);o.connect(f);f.connect(g);g.connect(a.destination);o.start();o.stop(t+2.3)}catch(e){}},sBark=()=>{tone(300,150,.15,'sawtooth',.2);setTimeout(()=>tone(280,130,.15,'sawtooth',.2),200)};
+// ui
+$('bars').innerHTML=N.map(n=>`<div class=bar>${n[1]}<i id=b_${n[0]} style="background:${n[2]}"></i></div>`).join('');
+function toast(m){const d=document.createElement('div');d.textContent=m;$('toasts').appendChild(d);setTimeout(()=>d.remove(),3500)}
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+function purr(){sPurr();S.fun=Math.min(100,S.fun+3);toast('Purrrr…')}
+function meow(){sMeow();const dh=dist(cat.p,human.p);
+ if(dh<8){if(human.sleep){if(T<6||T>=23){human.extra=70;Q.wake=1;bond-=3;toast('Your human groggily wakes up… and shuffles to the bowl.')}else toast('Your human stirs.')}
+  else{bond=Math.min(100,bond+1.5);if(!foodFull&&!human.feed){human.feed=4;toast(bond<20?'Human: "Fine, fine… here."':'Human: "Hungry again, sweetheart?"')}else toast(bond<20?'Human: "Not now."':'Human: "Aww, hi!"')}}}
+function sleepToggle(){if(cat.sleep){cat.sleep=false;toast('You wake up and stretch.')}else{cat.sleep=true;toast('Zzz… (move or press Z to wake)')}}
+function groom(){cat.groom=2.5;toast('You groom your fur.')}
+function setCoat(){coat=(coat+1)%coats.length;mC.color.setHex(coats[coat])}
+$('bMeow').onclick=meow;$('bPurr').onclick=purr;$('bSleep').onclick=sleepToggle;$('bGroom').onclick=groom;$('bCoat').onclick=setCoat;
+$('bSneak').onclick=e=>{tog.sneak=!tog.sneak;e.target.classList.toggle('on',tog.sneak)};$('bRun').onclick=e=>{tog.run=!tog.run;e.target.classList.toggle('on',tog.run)};
+$('bCam').onclick=e=>{tog.fp=!tog.fp;e.target.textContent=tog.fp?'3rd person':'1st person'};
+$('sens').oninput=e=>sens=+e.target.value;
+function save(){try{localStorage.setItem('pawlife',JSON.stringify({S,p:[cat.p.x,cat.p.z],T,days,bond,coat,skill:cat.skill,inv:cat.inv,Q,foodFull}));toast('Game saved.')}catch(e){toast('Saving is unavailable here.')}}
+function load(){try{const d=JSON.parse(localStorage.getItem('pawlife'));if(!d)return toast('No saved game yet.');Object.assign(S,d.S);cat.p.set(d.p[0],0,d.p[1]);T=d.T;days=d.days;bond=d.bond;coat=d.coat-1;setCoat();cat.skill=d.skill;cat.inv=d.inv;Object.assign(Q,d.Q);foodFull=d.foodFull;toast('Game loaded.')}catch(e){toast('Could not load.')}}
+$('bSave').onclick=save;$('bLoad').onclick=load;
+// actions
+function pounce(){if(cat.pounce>0||cat.vy!==0)return;cat.pounce=.4;cat.vy=3;cat.pd.set(Math.sin(cat.h),0,Math.cos(cat.h));tone(300,600,.1,'triangle',.1)}
+function ctx(){const p=cat.p;
+ if(cat.sleep)return['Wake up',sleepToggle];
+ if(onDesk&&dist(p,laptop.position)<1)return['Sit on keyboard',()=>{tone(200,220,.05,'square',.1);toast('jjjjkkkkk;;;;;;;');if(human.tk<=0){bond+=1;human.tk=8;S.fun=Math.min(100,S.fun+10);if(!human.sleep)toast('Human: "Ha! That email is now just kkkk."')}}];
+ if(dist(p,human.p)<2.5)return cat.inv>0?['Give gift',()=>{cat.inv--;bond=Math.min(100,bond+12);S.social=Math.min(100,S.social+10);toast('Human: "A gift! …Ew. Thank you!"')}]:['Rub against legs',()=>{bond=Math.min(100,bond+2);S.social=Math.min(100,S.social+12);sPurr();toast('Human gives you a scratch behind the ears.')}];
+ if(dist(p,FOOD)<1.2&&dist(p,FOOD)<=dist(p,WATER))return['Eat',()=>{if(foodFull){foodFull=false;S.hunger=Math.min(100,S.hunger+45);toast('Crunch crunch.')}else toast('Bowl is empty. Meow at your human!')}];
+ if(dist(p,WATER)<1.2)return['Drink',()=>{S.thirst=Math.min(100,S.thirst+30);noise(.3,.1,2500)}];
+ for(const c of cups)if(dist(p,c.m.position)<1.4&&Math.abs(p.y-(c.m.position.y-.07))<.6)return['Swat cup',()=>{if(!c.rest)return;c.rest=false;c.v.set(Math.sin(cat.h)*3.2,2,Math.cos(cat.h)*3.2);S.fun=Math.min(100,S.fun+6);tone(400,250,.08,'triangle',.1)}];
+ if(dist(p,ball.position)<1.3)return['Kick ball',()=>{bv.set(Math.sin(cat.h)*6,0,Math.cos(cat.h)*6);S.fun=Math.min(100,S.fun+8)}];
+ if(dist(p,sofa.position)<2.2&&p.y<.3)return['Scratch sofa',()=>{S.fun=Math.min(100,S.fun+12);bond-=2;noise(.4,.15,3000);toast('Shredded. Your human sighs.')}];
+ if(cat.hidden)return['Hiding (safe from dog)',()=>{}];
+ return['Pounce',pounce]}
+function act(){ctx()[1]()}
+// input
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();keys[k]=true;if(k=='e')act();else if(k==' '){e.preventDefault();jump()}else if(k=='m')meow();else if(k=='p')purr();else if(k=='z')sleepToggle();else if(k=='f')groom()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function jump(){if(cat.ground&&!cat.sleep){cat.vy=7.6;cat.ground=false}}
+$('tJump').ontouchstart=e=>{e.preventDefault();jump()};$('tAct').ontouchstart=e=>{e.preventDefault();act()};$('tJump').onclick=jump;$('tAct').onclick=act;
+let drag=false;const cv=ren.domElement;cv.onmousedown=()=>drag=true;addEventListener('mouseup',()=>drag=false);
+addEventListener('mousemove',e=>{if(drag){yaw-=e.movementX*.005*sens;pitch=clamp(pitch+e.movementY*.004*sens,-.4,1.1)}});
+let jt=null,lt=null,jl=0;cv.addEventListener('touchstart',e=>{for(const t of e.changedTouches){if(t.clientX<innerWidth*.4&&jt===null){jt=t.identifier;jl=[t.clientX,t.clientY]}else if(lt===null)lt=[t.identifier,t.clientX,t.clientY]}},{passive:true});
+cv.addEventListener('touchmove',e=>{for(const t of e.changedTouches){if(t.identifier===jt){joy.x=clamp((t.clientX-jl[0])/50,-1,1);joy.y=clamp((t.clientY-jl[1])/50,-1,1);$('knob').style.transform=`translate(${joy.x*30}px,${joy.y*30}px)`}else if(lt&&t.identifier===lt[0]){yaw-=(t.clientX-lt[1])*.006*sens;pitch=clamp(pitch+(t.clientY-lt[2])*.005*sens,-.4,1.1);lt[1]=t.clientX;lt[2]=t.clientY}}},{passive:true});
+cv.addEventListener('touchend',e=>{for(const t of e.changedTouches){if(t.identifier===jt){jt=null;joy.x=joy.y=0;$('knob').style.transform=''}if(lt&&t.identifier===lt[0])lt=null}});
+// game loop
+const SKY=new THREE.Color(),NIGHT=new THREE.Color(0x0a1030),RAINC=new THREE.Color(0x8a96a0),DAYC=new THREE.Color(0x87ceeb);scene.fog=new THREE.FogExp2(0x87ceeb,.01);
+const camP=new THREE.Vector3(0,3,13);let hudT=0,secT=0,started=false;
+$('go').onclick=()=>{$('intro').style.display='none';started=true;au()};
+function collide(p,r,y){for(const w of W){if(y>=w.top-.35)continue;const nx=clamp(p.x,w.x0,w.x1),nz=clamp(p.z,w.z0,w.z1);let dx=p.x-nx,dz=p.z-nz,d=Math.hypot(dx,dz);if(d<r){if(d>0){p.x=nx+dx/d*r;p.z=nz+dz/d*r}else{const m=Math.min(p.x-w.x0,w.x1-p.x,p.z-w.z0,w.z1-p.z);if(m==p.x-w.x0)p.x=w.x0-r;else if(m==w.x1-p.x)p.x=w.x1+r;else if(m==p.z-w.z0)p.z=w.z0-r;else p.z=w.z1+r}}}}
+function update(dt){
+ T+=dt/15;if(T>=24){T-=24;days++;toast('Day '+days);cups.forEach((c,i)=>{c.counted=false;c.rest=true;c.m.rotation.z=0;c.m.position.set([-2.9,-2.5,-2.1][i],.88,[-2.5,-2.8,-2.3][i])})}
+ const stage=days<2?0:days<4?1:2,sc=[.7,.85,1][stage];G.scale.setScalar(sc);
+ const inside=Math.abs(cat.p.x)<6&&Math.abs(cat.p.z)<5&&cat.p.y<2.5;roof.visible=!inside;
+ // input & movement
+ let ix=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,iz=(keys.w||keys.arrowup?1:0)-(keys.s||keys.arrowdown?1:0)-joy.y;
+ let mag=Math.min(1,Math.hypot(ix,iz));const sneak=keys.c||tog.sneak,run=(keys.shift||tog.run)&&!sneak&&S.energy>5;
+ if(mag>.1&&cat.sleep){cat.sleep=false;toast('You wake up.')}
+ const f=[Math.sin(yaw),Math.cos(yaw)],r=[-Math.cos(yaw),Math.sin(yaw)];
+ let dx=f[0]*iz+r[0]*ix,dz=f[1]*iz+r[1]*ix;const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
+ const spd=(sneak?1.3:run?6:2.8)*(stage==0?.8:1);let moving=mag>.1&&!cat.sleep;
+ if(cat.pounce>0){cat.pounce-=dt;cat.p.x+=cat.pd.x*7*dt;cat.p.z+=cat.pd.z*7*dt;moving=true}
+ else if(moving){cat.p.x+=dx*spd*mag*dt;cat.p.z+=dz*spd*mag*dt;let th=Math.atan2(dx,dz),df=th-cat.h;df=Math.atan2(Math.sin(df),Math.cos(df));cat.h+=df*Math.min(1,dt*12);if(run)S.energy-=3*dt}
+ cat.vy-=20*dt;cat.p.y+=cat.vy*dt;const g=floorAt(cat.p.x,cat.p.z,cat.p.y,.35);
+ if(cat.p.y<=g){cat.p.y=g;if(cat.vy<-9){S.health-=8;toast('Ouch, a hard landing.')}cat.vy=0;cat.ground=true}else cat.ground=false;
+ collide(cat.p,.3,cat.p.y);cat.p.x=clamp(cat.p.x,-95,95);cat.p.z=clamp(cat.p.z,-95,95);
+ onDesk=Math.abs(cat.p.y-.75)<.2&&dist(cat.p,desk.position)<1.4;
+ cat.hidden=dist(cat.p,HIDE)<.9;
+ // cat model
+ G.position.copy(cat.p);G.rotation.y=cat.h;G.visible=!tog.fp;G.scale.y=cat.sleep?sc*.6:sc;
+ if(moving){cat.phase+=dt*(run?16:sneak?5:9)}legs.forEach((l,i)=>l.rotation.x=cat.sleep?1.3:moving?Math.sin(cat.phase+(i==1||i==2?PI:0))*.7:0);
+ head.rotation.x=cat.groom>0?Math.sin(T*500)*.3+.4:cat.sleep?.5:sneak&&moving?.3:0;cat.groom=Math.max(0,cat.groom-dt);if(cat.groom>0)S.clean=Math.min(100,S.clean+12*dt);
+ tail.rotation.z=Math.sin(performance.now()/400)*(S.fun>50?.5:.15);
+ // camera
+ const dst=3.2;if(tog.fp){cam.position.set(cat.p.x+f[0]*.45,cat.p.y+.75,cat.p.z+f[1]*.45);cam.lookAt(cam.position.x+f[0]*5,cam.position.y+.75-pitch*5,cam.position.z+f[1]*5)}
+ else{const tp=new THREE.Vector3(cat.p.x-f[0]*dst*Math.cos(pitch),cat.p.y+.6+dst*Math.sin(pitch),cat.p.z-f[1]*dst*Math.cos(pitch));camP.lerp(tp,1-Math.exp(-9*dt));cam.position.copy(camP);cam.lookAt(cat.p.x,cat.p.y+.45,cat.p.z)}
+ // time of day
+ const a=(T-6)/24*2*PI,sh=Math.sin(a),k=clamp((sh+.15)/.5,0,1);
+ SKY.copy(NIGHT).lerp(raining?RAINC:DAYC,k);scene.background=SKY;scene.fog.color.copy(SKY);scene.fog.density=raining?.035:.008+(1-k)*.01;
+ hemi.intensity=.3+.4*k*(raining?.7:1);sun.intensity=k*(raining?.35:.8);sun.position.set(cat.p.x+Math.cos(a)*50,Math.max(sh,.15)*60,cat.p.z+20);sun.target.position.copy(cat.p);lamp.intensity=(1-k)*2.2;
+ // weather
+ rainT-=dt;if(rainT<0){raining=!raining;rainT=raining?30+R()*40:60+R()*90;toast(raining?'It starts to rain.':'The rain stops.')}
+ rain.visible=raining;if(raining){rain.position.set(cat.p.x,cat.p.y,cat.p.z);const q=rg.attributes.position.array;for(let i=0;i<300;i++){q[i*3+1]-=25*dt;if(q[i*3+1]<0)q[i*3+1]=20}rg.attributes.position.needsUpdate=true}
+ // needs
+ S.hunger-=.25*dt;S.thirst-=.35*dt;S.fun-=.12*dt;S.social-=.1*dt;S.clean-=(raining&&!inside?.6:.04)*dt;
+ if(cat.sleep){S.energy+=4*dt;if(k>.5&&!raining&&!inside){cat.sunT+=dt;S.fun+=1*dt}}else S.energy-=.1*dt;
+ if(dist(cat.p,human.p)<3)S.social+=1.5*dt;
+ for(const n in S)if(n!='health')S[n]=clamp(S[n],0,100);
+ S.health+=(S.hunger<=0||S.thirst<=0||S.energy<=0)?-1*dt:(Math.min(S.hunger,S.thirst,S.energy)>30?.3*dt:0);S.health=clamp(S.health,0,100);
+ if(S.health<=0){S.health=50;S.hunger=S.thirst=S.energy=60;cat.p.set(4,.5,-3);cat.sleep=true;toast('You collapsed and woke up on the bed.')}
+ // human
+ human.tk-=dt;human.extra-=dt;const awake=(T>=7&&T<23)||human.extra>0,WP=[[-1,1],[2,-1],[-3,1],[1,3.5],[-4.8,.9]],bed=new THREE.Vector3(4,0,-1.6);
+ let tgt=null;
+ if(!awake){if(!human.sleep){tgt=bed;if(dist(human.p,bed)<.3){human.sleep=true}}}
+ else{if(human.sleep){human.sleep=false;human.p.set(4,0,-1)}
+  if(human.feed>0){tgt=new THREE.Vector3(FOOD.x+.8,0,FOOD.z);if(dist(human.p,tgt)<.5){human.feed-=dt;if(human.feed<=0){foodFull=true;human.feed=0;toast('Food bowl refilled!')}}}
+  else{const w=WP[human.wp];tgt=new THREE.Vector3(w[0],0,w[1]);if(dist(human.p,tgt)<.3){human.wait-=dt;if(human.wait<0){human.wait=3+R()*6;human.wp=(T>=9&&T<17&&R()<.5)?4:Math.floor(R()*4)}tgt=null}}}
+ if(tgt&&!human.sleep){const ddx=tgt.x-human.p.x,ddz=tgt.z-human.p.z,dd=Math.hypot(ddx,ddz);if(dd>.2){human.p.x+=ddx/dd*1.3*dt;human.p.z+=ddz/dd*1.3*dt;H.rotation.y=Math.atan2(ddx,ddz);hl[0].rotation.x=Math.sin(performance.now()/250)*.5;hl[1].rotation.x=-hl[0].rotation.x}}
+ if(human.sleep){H.position.set(4,.75,-2.5);H.rotation.set(-PI/2,0,0)}else{H.position.set(human.p.x,0,human.p.z);H.rotation.x=0}
+ // cups
+ for(const c of cups){if(c.rest)continue;const m=c.m;c.v.y-=18*dt;m.position.addScaledVector(c.v,dt);const bs=floorAt(m.position.x,m.position.z,m.position.y,.12)+.08;if(m.position.y<=bs){m.position.y=bs;c.v.set(0,0,0);c.rest=true;if(bs<.3){m.rotation.z=1.3;if(!c.counted){c.counted=true;Q.knock++;sCrash();toast('Crash! Cup knocked off the table.')}}}}
+ // ball
+ if(dist(cat.p,ball.position)<.5&&cat.p.y<.3&&moving){bv.set(Math.sin(cat.h)*4,0,Math.cos(cat.h)*4)}
+ ball.position.x+=bv.x*dt;ball.position.z+=bv.z*dt;bv.multiplyScalar(Math.exp(-1.6*dt));ball.rotation.x+=bv.z*dt;
+ if(Math.abs(ball.position.x)>5.7){ball.position.x=Math.sign(ball.position.x)*5.7;bv.x*=-.7}if(ball.position.z>4.7||ball.position.z<-4.6){ball.position.z=clamp(ball.position.z,-4.6,4.7);bv.z*=-.7}
+ if(bv.length()>1)S.fun=Math.min(100,S.fun+2*dt);
+ // prey
+ const det=sneak?3:run?9:6,reach=1.1+Math.min(cat.skill,10)*.04;
+ for(const m of mice){const dx=m.p.x-cat.p.x,dz=m.p.z-cat.p.z,d=Math.hypot(dx,dz)||1;
+  if(d<det*.8&&cat.p.y<1){m.vx=dx/d*4.2;m.vz=dz/d*4.2}else{m.t-=dt;if(m.t<0){m.t=1+R()*2;const an=R()*6.28,mv=R()<.4?0:.9;m.vx=Math.cos(an)*mv;m.vz=Math.sin(an)*mv}}
+  m.p.x=clamp(m.p.x+m.vx*dt,-95,95);m.p.z=clamp(m.p.z+m.vz*dt,-95,95);for(const w of W)if(m.p.x>w.x0&&m.p.x<w.x1&&m.p.z>w.z0&&m.p.z<w.z1&&w.top>.5){m.p.x-=m.vx*dt*2;m.p.z-=m.vz*dt*2}
+  if(m.vx||m.vz)m.m.rotation.y=Math.atan2(m.vx,m.vz);m.m.position.copy(m.p);
+  if(cat.pounce>0&&d<reach&&cat.p.y<.8){catchPrey(m,'mouse');scene.remove(m.m);m.dead=true}}
+ for(let i=0;i<mice.length;i++)if(mice[i].dead)mice[i]=mkMouse();
+ for(const b of birds){const dx=b.p.x-cat.p.x,dz=b.p.z-cat.p.z,d=Math.hypot(dx,dz)||1;
+  if(b.fly>0){b.fly-=dt;b.p.x+=dx/d*4*dt;b.p.z+=dz/d*4*dt;b.p.y=Math.min(9,b.p.y+4*dt);b.w1.rotation.z=Math.sin(performance.now()/40)*.8;b.w2.rotation.z=-b.w1.rotation.z;if(b.fly<=0){const[x,z]=rpos();b.p.set(x,0,z);b.w1.rotation.z=b.w2.rotation.z=0}}
+  else{b.m.rotation.x=Math.sin(performance.now()/300+b.p.x)>.7?.4:0;if(d<det*.8&&cat.p.y<1.5){b.fly=7;sChirp()}
+   if(cat.pounce>0&&d<reach&&cat.p.y<.8){catchPrey(b,'bird');b.fly=.01;b.p.set(0,-50,0)}}
+  b.m.position.copy(b.p)}
+ if(R()<dt*.15)sChirp();
+ // dog
+ dog.cd-=dt;dog.bark-=dt;const dd=dist(dog.p,cat.p);let tg=null,sp=0;
+ if(dd<9&&!cat.hidden&&!inside){tg=cat.p;sp=4.6;if(dog.bark<=0){sBark();dog.bark=3}}else if(dist(dog.p,DHOME)>2){tg=DHOME;sp=2}
+ if(tg){const ex=tg.x-dog.p.x,ez=tg.z-dog.p.z,el=Math.hypot(ex,ez)||1;dog.p.x+=ex/el*sp*dt;dog.p.z+=ez/el*sp*dt;D.rotation.y=Math.atan2(ex,ez)}
+ D.position.set(dog.p.x,0,dog.p.z);
+ if(dd<.9&&dog.cd<=0&&!inside){dog.cd=2;S.health-=15;cat.vy=5;sHiss();toast('The dog got you! Run!')}
+ // sunlight / bond / quests
+ bond=clamp(bond,0,100);if(human.tk<0)human.tk=0;
+ if(cat.sunT>10)Q.sun=1;
+ const goals=[['Catch 3 prey',Q.hunt>=3],['Knock 3 cups/objects',Q.knock>=3],['Wake your human at night',Q.wake],['Nap in sunshine (10s)',Q.sun]];
+ goals.forEach((g,i)=>{if(g[1]&&!Q.done[i]){Q.done[i]=1;toast('Achievement: '+g[0]);bond=Math.min(100,bond+5)}});
+ hudT-=dt;if(hudT<0){hudT=.15;hud(goals,stage)}}
+function catchPrey(o,kind){Q.hunt++;cat.skill++;cat.inv++;S.hunger=Math.min(100,S.hunger+20);S.fun=Math.min(100,S.fun+12);tone(900,300,.1,'square',.1);toast('Caught a '+kind+'! Bring it to your human as a gift.')}
+const mc=$('map').getContext('2d');
+function hud(goals,stage){N.forEach(n=>{$('b_'+n[0]).style.width=S[n[0]]+'%'});
+ const h=Math.floor(T),mi=Math.floor((T-h)*60);
+ $('info').innerHTML=`Day ${days} · ${String(h).padStart(2,'0')}:${String(mi).padStart(2,'0')}<br>${raining?'🌧 Rain':(T>=6&&T<19?'☀️ Clear':'🌙 Night')} · ${['Kitten','Adolescent','Adult'][stage]}<br>❤ Bond ${Math.round(bond)} · 🐭 ${cat.inv}`;
+ $('quests').innerHTML=goals.map(g=>(g[1]?'✅ ':'⬜ ')+g[0]).join('<br>');
+ const c=ctx();$('prompt').textContent='[E] '+c[0];
+ mc.clearRect(0,0,110,110);const sx=x=>55+x*.55,sz=z=>55+z*.55;mc.fillStyle='#b08850';mc.fillRect(sx(-6),sz(-5),12*.55,10*.55);mc.fillStyle='#555';mc.fillRect(0,sz(23),110,4);
+ mc.fillStyle='#f55';mice.forEach(m=>{if(m.m&&dist(m.p,cat.p)<25)mc.fillRect(sx(m.p.x),sz(m.p.z),2,2)});mc.fillStyle='#7a4';mc.fillRect(sx(dog.p.x)-2,sz(dog.p.z)-2,4,4);mc.fillStyle='#4af';mc.fillRect(sx(human.p.x)-2,sz(human.p.z)-2,4,4);mc.fillStyle='#fa3';mc.beginPath();mc.arc(sx(cat.p.x),sz(cat.p.z),3,0,7);mc.fill()}
+let last=performance.now();function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;if(started)update(dt);ren.render(scene,cam);requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script></body></html>
